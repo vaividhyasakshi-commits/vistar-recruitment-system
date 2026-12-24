@@ -1,0 +1,23 @@
+{
+  "hosting": [
+    {
+      "target": "careers",
+      "public": "dist",
+      "ignore": ["firebase.json", "**/.*", "**/node_modules/**"],
+      "redirects": [
+        {"source": "/", "destination": "/apply", "type": 302}
+      ],
+      "rewrites": [
+        {"source": "**", "destination": "/index.html"}
+      ]
+    },
+    {
+      "target": "recruitment",
+      "public": "dist",
+      "ignore": ["firebase.json", "**/.*", "**/node_modules/**"],
+      "rewrites": [
+        {"source": "**", "destination": "/index.html"}
+      ]
+    }
+  ]
+}

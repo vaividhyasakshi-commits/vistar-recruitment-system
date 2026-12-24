@@ -1,0 +1,18 @@
+{
+  "projects": {
+    "default": "vistar-recruitment-web"
+  },
+  "targets": {
+    "vistar-recruitment-web": {
+      "hosting": {
+        "careers": [
+          "kothari-careers"
+        ],
+        "recruitment": [
+          "kothari-recruitment"
+        ]
+      }
+    }
+  },
+  "etags": {}
+}
