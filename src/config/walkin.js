@@ -37,5 +37,5 @@ export const criteria = {
     "Engaging diverse families"
   ]
 };
-export const roles = ["screening","frontdesk","round1","testdesk","round2","hr","admin"];
-export const stages = {"reception":"Reception","screening":"CV Screening","round1":"Preliminary Interview","testdesk":"Written Test","round2":"Subject Expert","hr":"Final HR","closed":"Demo Invitation"};
+export const roles = ["screening","frontdesk","round1","round2","hr","admin"];
+export const stages = {"reception":"Reception","screening":"CV Screening","round1":"Preliminary Interview","round2":"Subject Expert","hr":"Final HR","closed":"Demo Invitation"};

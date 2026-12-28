@@ -3,7 +3,7 @@ const templates={
  application:["Application received","Thank you for applying to Kothari International School, Noida. Your application has been received. Keep your candidature token for verification."],
  screening_advance:["Candidature accepted","Your candidature has been accepted for the position applied for. Please retain your token and follow the recruitment team's instructions."],
  screening_reject:["Application status update","We have reviewed your candidature. At present, we do not have a suitable opening for your skill set. Thank you for your interest; we may consider your profile for future opportunities subject to our retention policy."],
- round1_advance:["Round 1 qualified","Congratulations! You have qualified for the next round with the subject expert. Please report for your written test as directed."],
+ round1_advance:["Round 1 qualified","Congratulations! You have qualified for the next round with the subject expert. Please report to the subject expert for your manual written test and assessment."],
  round1_reject:["Round 1 result","We regret to inform you that you have not qualified for the preliminary screening round. Thank you for your time and interest."],
  round2_advance:["Subject assessment qualified","Congratulations! You have qualified in the subject assessment and are invited to the final HR discussion."],
  round2_reject:["Subject assessment result","We regret to inform you that you have not qualified for the subject assessment round. Thank you for participating."],
