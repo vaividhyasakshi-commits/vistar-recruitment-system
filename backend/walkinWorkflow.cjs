@@ -86,7 +86,8 @@ function project(c, role){
  const basic={id,token,fullName,position,subject,curriculum,stage,status,attendance,checkedInAt,version,workflowMode,test:role==="frontdesk"?undefined:test,updatedAtMs};
  if(role==="frontdesk"||role==="testdesk")return basic;
  const {email,phone,city,qualification,experience,currentOrganisation,noticePeriod,resumeSummary,resumeText,extractionStatus,resumeFileName,evaluations,professionalQualification,gradePreference,boardsTaught,teachingEligibility,certifications,languages,digitalTools,reasonForChange,source}=c;
- const history=(evaluations||[]).filter(e=>role==="admin"||role==="hr"||e.role!=="hr").map(e=>e);
+ const order=["screening","round1","round2","hr"];
+ const history=(evaluations||[]).filter(e=>role==="admin"||(order.indexOf(e.role)>=0&&order.indexOf(e.role)<=order.indexOf(role)));
  return {...basic,email,phone,city,qualification,experience,currentOrganisation,noticePeriod,resumeSummary,resumeText,extractionStatus,resumeFileName,professionalQualification,gradePreference,boardsTaught,teachingEligibility,certifications,languages,digitalTools,reasonForChange,source,evaluations:history,...(role==="admin"||role==="hr"?{demoTopic:c.demoTopic,timeline:c.timeline}: {})};
 }
 module.exports={ROLES,STAGES,criteria,tokenNumber,initial,transition,canSee,project,writtenRating};
