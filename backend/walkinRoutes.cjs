@@ -1,6 +1,6 @@
 const {randomUUID}=require("node:crypto");
 const {canSee,project,transition}=require("./walkinWorkflow.cjs");
-const {makeMail,drain}=require("./walkinMail.cjs");
+const {makeMail,drain,mailStatus}=require("./walkinMail.cjs");
 module.exports=function(app,db,requireAuth){
  const candidates=db.collection("walkinCandidates");
  const outbox=db.collection("walkinMail");
@@ -36,7 +36,7 @@ module.exports=function(app,db,requireAuth){
  app.get("/api/walkin/mail",requireAuth,handler(async(req,res)=>{
   if(req.user.role!=="admin")deny("Access denied.",403);
   const s=await outbox.orderBy("createdAtMs","desc").limit(5000).get();
-  res.json({jobs:s.docs.map(d=>{const {candidateId,event,to,name,token,subject,status,attempts,lastError,createdAtMs}=d.data();return {id:d.id,candidateId,event,to,name,token,subject,status,attempts,lastError,createdAtMs}}),configured:!!(process.env.BREVO_API_KEY&&process.env.BREVO_SENDER_EMAIL)});
+  res.json({jobs:s.docs.map(d=>{const {candidateId,event,to,name,token,subject,status,attempts,lastError,createdAtMs}=d.data();return {id:d.id,candidateId,event,to,name,token,subject,status,attempts,lastError,createdAtMs}}),...mailStatus()});
  }));
  app.post("/api/walkin/mail/retry",requireAuth,handler(async(req,res)=>{
   if(req.user.role!=="admin")deny("Access denied.",403);
@@ -46,6 +46,8 @@ module.exports=function(app,db,requireAuth){
   }
   void drain(db);res.json({success:true});
  }));
+ void drain(db);
  // Render can sleep; processing resumes on incoming requests and while the instance is awake.
  const interval=setInterval(()=>void drain(db),60000);interval.unref();
 };
+

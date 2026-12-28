@@ -47,3 +47,9 @@ backend/testSupabase.cjs
 **/*.key
 **/*service-account*.json
 h -u origin main
+
+
+# OAuth secrets must never be committed
+**/credentials.json
+**/client_secret*.json
+**/token.json

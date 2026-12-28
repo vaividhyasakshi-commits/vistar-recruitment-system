@@ -9,10 +9,11 @@ const {initial,tokenNumber}=require("./walkinWorkflow.cjs");
 const {makeMail,drain}=require("./walkinMail.cjs");
 const bucket = process.env.SUPABASE_BUCKET || "resumes";
 
+const maxResumeMb=Math.max(1,Math.min(5,Number(process.env.MAX_RESUME_MB)||2));
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: {
-    fileSize: 5 * 1024 * 1024,
+    fileSize: maxResumeMb * 1024 * 1024,
     files: 1,
     fields: 32,
     fieldSize: 2048,
@@ -212,7 +213,7 @@ module.exports = function registerApplicationRoutes(app, db) {
     if (error instanceof multer.MulterError) {
       return res.status(400).json({
         error: error.code === "LIMIT_FILE_SIZE"
-          ? "Resume must not exceed 5 MB."
+          ? "Resume must not exceed "+maxResumeMb+" MB."
           : "Invalid application upload."
       });
     }
@@ -220,4 +221,5 @@ module.exports = function registerApplicationRoutes(app, db) {
     next(error);
   });
 };
+
 

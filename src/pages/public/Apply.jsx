@@ -5,6 +5,8 @@ import { GraduationCap, UploadCloud, ArrowRight, FileText } from "lucide-react";
 import { branding } from "../../config/branding";
 import Footer from "../../components/layout/Footer";
 
+const MAX_RESUME_MB=Math.max(1,Math.min(5,Number(import.meta.env.VITE_MAX_RESUME_MB)||2));
+
 const initialForm = {
   fullName: "",
   email: "",
@@ -49,8 +51,8 @@ export default function Apply() {
       return;
     }
 
-    if (file.size > 5 * 1024 * 1024) {
-      setMessage("Resume must be smaller than 5 MB.");
+    if (file.size > MAX_RESUME_MB * 1024 * 1024) {
+      setMessage("Resume must not exceed "+MAX_RESUME_MB+" MB.");
       e.target.value = "";
       return;
     }
@@ -255,7 +257,7 @@ export default function Apply() {
             </span>
 
             <span className="text-xs text-slate-500 mt-2">
-              PDF or DOCX | Maximum 5 MB
+              PDF or DOCX | Maximum {MAX_RESUME_MB} MB
             </span>
 
             <input type="file"
@@ -304,5 +306,6 @@ export default function Apply() {
     </div>
   );
 }
+
 
 

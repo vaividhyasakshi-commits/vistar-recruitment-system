@@ -2,6 +2,8 @@ require("dotenv").config({
   path: require("path").join(__dirname, ".env")
 });
 
+require("dotenv").config({path:require("path").join(__dirname,".env.gmail.local"),quiet:true});
+
 const express = require("express");
 const cors = require("cors");
 const helmet = require("helmet");
@@ -103,6 +105,7 @@ app.listen(port, "0.0.0.0", () => {
   console.log("Vistar Recruitment API running");
   console.log(`http://localhost:${port}`);
 });
+
 
 
 

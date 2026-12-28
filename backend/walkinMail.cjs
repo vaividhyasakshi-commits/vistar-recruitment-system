@@ -19,32 +19,61 @@ function makeMail(c,event,id){
  const link=base&&c.receiptSecret?base+"/token/"+encodeURIComponent(id)+"/"+encodeURIComponent(c.receiptSecret):"";
  return {candidateId:id,event,to:c.email,name:c.fullName,token:c.token,subject,body:"Dear "+c.fullName+",\n\n"+text+"\n\nCandidature number: "+c.token+"\nPosition: "+c.position+(c.subject?" ("+c.subject+")":"")+(event==="hr_advance"?"\nDemo topic: "+c.demoTopic:"")+(link&&["application","screening_advance"].includes(event)?"\nView / download your token: "+link:"")+"\n\nRegards,\nHuman Resources\nKothari International School, Noida",status:"pending",attempts:0,createdAtMs:Date.now()};
 }
-let running=false;
-async function drain(db, max=15){
- if(running||!process.env.BREVO_API_KEY||!process.env.BREVO_SENDER_EMAIL)return;
+const {configured,validEmail,accessToken,sendGmail}=require("./gmailProvider.cjs");
+function mailStatus(){
+ const ready=configured();
+ const enabled=process.env.MAIL_SEND_ENABLED==="true";
+ const testRecipient=String(process.env.MAIL_TEST_RECIPIENT||"").trim().toLowerCase();
+ return {configured:ready,enabled,mode:!enabled?"disabled":testRecipient?"test":"live",testRecipient};
+}
+let running=false, pauseUntil=0;
+function portalOrigin(){
+ const u=new URL(process.env.PUBLIC_PORTAL_URL||"");
+ if(u.protocol!=="https:"&&!(u.protocol==="http:"&&["localhost","127.0.0.1"].includes(u.hostname)))throw new Error("PUBLIC_PORTAL_URL must be HTTPS or localhost for testing.");
+ return u.href.replace(/\/$/,"");
+}
+async function drain(db,max=15){
+ const state=mailStatus();
+ if(running||!state.configured||!state.enabled||Date.now()<pauseUntil)return;
+ if(state.testRecipient&&!validEmail(state.testRecipient))return;
  running=true;
  try{
-  const limit=Math.max(1,Math.min(300,Number(process.env.BREVO_DAILY_LIMIT)||300));
-  const day=new Date().toISOString().slice(0,10);
-  const quota=db.collection("walkinMailQuota").doc(day);
-  const queue=await db.collection("walkinMail").where("status","==","pending").limit(max).get();
-  for(const doc of queue.docs){
+  // Validate portal URL and OAuth before claiming any messages.
+  const portal=portalOrigin();
+  const token=await accessToken();
+  const cap=Math.max(1,Math.min(1500,Number(process.env.GMAIL_DAILY_LIMIT)||1500));
+  const quota=db.collection("walkinMailQuota").doc("gmailRolling24h");
+  const q=db.collection("walkinMail");
+  const queue=await (state.mode==="test"?q.where("to","==",state.testRecipient).limit(100):q.where("status","==","pending").limit(max)).get();
+  for(const doc of queue.docs.filter(d=>d.data().status==="pending").slice(0,max)){
    const job=await db.runTransaction(async tx=>{
-    const [s,q]=await Promise.all([tx.get(doc.ref),tx.get(quota)]);
-    if(s.data()?.status!=="pending"||(q.data()?.count||0)>=limit)return null;
-    tx.set(quota,{count:(q.data()?.count||0)+1},{merge:true});
-    tx.update(doc.ref,{status:"sending",attempts:FieldValue.increment(1),lastAttemptAt:Date.now()});
-    return s.data();
+    const [s,u]=await Promise.all([tx.get(doc.ref),tx.get(quota)]);
+    const v=s.data(),now=Date.now();
+    if(v?.status!=="pending"||(state.mode==="test"&&v.to!==state.testRecipient))return null;
+    const recent=(u.data()?.attemptTimes||[]).filter(t=>Number.isFinite(t)&&t>now-86400000);
+    if(recent.length>=cap)return "quota";
+    tx.set(quota,{attemptTimes:[...recent,now]});
+    tx.update(doc.ref,{status:"sending",attempts:FieldValue.increment(1),lastAttemptAt:now});
+    return v;
    });
+   if(job==="quota"){pauseUntil=Date.now()+60000;break;}
    if(!job)continue;
    try{
-    const response=await fetch("https://api.brevo.com/v3/smtp/email",{method:"POST",headers:{"api-key":process.env.BREVO_API_KEY,"Content-Type":"application/json"},body:JSON.stringify({sender:{name:"Kothari International School, Noida",email:process.env.BREVO_SENDER_EMAIL},to:[{email:job.to,name:job.name}],subject:job.subject,textContent:job.body}),signal:AbortSignal.timeout(15000)});
-    const result=await response.json().catch(()=>({}));
-    if(response.ok)await doc.ref.update({status:"sent",sentAt:Date.now(),providerId:result.messageId||""});
-    else if(response.status===429){await doc.ref.update({status:"pending",lastError:"Provider rate/daily limit reached"});break;}
-    else await doc.ref.update({status:"failed",lastError:"Provider HTTP "+response.status});
-   }catch{await doc.ref.update({status:"uncertain",lastError:"Delivery could not be confirmed. Check provider before retrying."});}
+    // Registration jobs created before OAuth setup still obtain a valid token link.
+    if(["application","screening_advance"].includes(job.event)){
+     const c=(await db.collection("walkinCandidates").doc(job.candidateId).get()).data();
+     if(!c?.receiptSecret)throw Object.assign(new Error("Candidate token is unavailable."),{confirmedFailure:true});
+     const url=portal+"/token/"+encodeURIComponent(job.candidateId)+"/"+encodeURIComponent(c.receiptSecret);
+     job.body=String(job.body||"").replace(/\nView \/ download your token: [^\r\n]+/g,"")+"\n\nView / download your token: "+url;
+    }
+    const sent=await sendGmail(job,token);
+    await doc.ref.update({status:"sent",sentAt:Date.now(),providerId:sent.id,provider:"gmail",lastError:""});
+   }catch(e){
+    const status=e.notAttempted?"pending":e.confirmedFailure?"failed":"uncertain";
+    await doc.ref.update({status,lastError:String(e.message||"Delivery could not be confirmed").slice(0,250)});
+    if(e.pause||status==="uncertain"){pauseUntil=Date.now()+60000;break;}
+   }
   }
- }catch(err){console.error("Mail queue:",err.message)}finally{running=false;}
+ }catch(e){pauseUntil=Date.now()+60000;console.error("Mail queue:",String(e.message).slice(0,250));}finally{running=false;}
 }
-module.exports={makeMail,drain};
+module.exports={makeMail,drain,mailStatus};
