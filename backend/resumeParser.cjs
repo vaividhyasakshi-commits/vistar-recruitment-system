@@ -1,5 +1,4 @@
-const PDF="application/pdf";
-const DOCX="application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+const {detectResumeMime,PDF,DOCX}=require("./resumeFormat.cjs");
 const cleanText=text=>String(text||"").replace(/\u0000/g,"").replace(/--\s*\d+\s+of\s+\d+\s*--/gi,"").trim();
 async function pdfText(buffer){
  // Read the embedded PDF text directly, without canvas rendering or font-face loading.
@@ -17,6 +16,7 @@ async function pdfText(buffer){
  }finally{await task.destroy().catch(()=>{});}
 }
 async function parseResume(buffer,mimeType){
+ mimeType=detectResumeMime(buffer);
  let text="";
  if(mimeType===PDF)text=await pdfText(buffer);
  else if(mimeType===DOCX){const mammoth=await import("mammoth");const result=await (mammoth.extractRawText||mammoth.default.extractRawText)({buffer});text=result.value;}

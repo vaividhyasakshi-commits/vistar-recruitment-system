@@ -87,7 +87,8 @@ async function requireAuth(req, res, next) {
 app.get("/api/health", (req, res) => {
   res.json({
     success: true,
-    service: "Vistar Recruitment API"
+    service: "Vistar Recruitment API",
+    cvReader: "unpdf-3.1.0-file-ipc-v2"
   });
 });
 

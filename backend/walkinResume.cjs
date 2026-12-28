@@ -1,6 +1,7 @@
 const {canSee,project}=require("./walkinWorkflow.cjs");
 const {createAdmission,extractResume}=require("./registrationCapacity.cjs");
 const {resumeFields}=require("./resumeHighlights.cjs");
+const {detectResumeMime}=require("./resumeFormat.cjs");
 const retryAdmission=createAdmission(1);
 const supabase = require("./supabase.cjs");
 
@@ -15,17 +16,21 @@ module.exports = function registerResumeRoutes(app, db, requireAuth) {
       const snapshot=await ref.get(),candidate=snapshot.data();
       if(!candidate)return res.status(404).json({error:"Candidate not found."});
       if(!canSee(candidate,req.user.role))return res.status(403).json({error:"Access denied."});
-      if(!candidate.resumePath||!candidate.resumeMimeType)return res.status(404).json({error:"Original CV unavailable."});
+      if(!candidate.resumePath)return res.status(404).json({error:"Original CV unavailable."});
       const {data,error}=await supabase.storage.from(process.env.SUPABASE_BUCKET||"resumes").download(candidate.resumePath);
       if(error||!data)throw new Error("CV download failed");
       if(data.size>5*1024*1024)return res.status(400).json({error:"Original CV exceeds the supported re-extraction size."});
-      const extracted=resumeFields(await extractResume(Buffer.from(await data.arrayBuffer()),candidate.resumeMimeType));
+      const bytes=Buffer.from(await data.arrayBuffer());
+      const detected=detectResumeMime(bytes);
+      const parsed=detected?await extractResume(bytes,detected):{text:"",extractionStatus:"manual_review_required",reason:"invalid_file"};
+      const extracted=resumeFields(parsed);
+      console.log("[CV read]",candidate.token,"bytes:",bytes.length,"format:",detected||"unknown","status:",extracted.extractionStatus,"reason:",extracted.extractionReason||"none");
       if(extracted.extractionReason==="busy")return res.status(503).json({error:"CV extraction is busy. Please try again shortly."});
       const result=await db.runTransaction(async tx=>{
         const latest=(await tx.get(ref)).data();
         if(!latest||latest.resumePath!==candidate.resumePath||!canSee(latest,req.user.role))throw new Error("Candidate changed; refresh.");
         if(extracted.extractionStatus!=="extracted"&&latest.extractionStatus==="extracted"&&latest.resumeText)return latest;
-        const update={...extracted,updatedAtMs:Date.now()};tx.update(ref,update);return {...latest,...update};
+        const update={...extracted,...(detected?{resumeMimeType:detected}:{}),updatedAtMs:Date.now()};tx.update(ref,update);return {...latest,...update};
       });
       res.set("Cache-Control","no-store");
       return res.json({candidate:project({...result,id:ref.id},req.user.role)});
