@@ -1,16 +1,5 @@
 export const criteria = {
-  "screening": [
-    "Academic qualification",
-    "Professional teaching qualification",
-    "Teaching eligibility (CTET / TET, where applicable)",
-    "Relevant teaching experience",
-    "Subject and class-level fit",
-    "School board exposure",
-    "Employment continuity",
-    "Professional development",
-    "Digital literacy",
-    "Quality of resume"
-  ],
+  "screening": [],
   "round1": [
     "Spoken fluency",
     "Clarity and structure of ideas",

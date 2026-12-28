@@ -21,4 +21,20 @@ test("pre-screening mode and rejection lock",()=>{
  let c=initial("before");assert.throws(()=>act(c,"frontdesk",{action:"checkin"}));c=evalAt(c,"screening");assert.equal(c.stage,"reception");c=act(c,"frontdesk",{action:"checkin"});assert.equal(c.stage,"round1");
  c=evalAt(c,"round1",{decision:"reject"});assert.equal(c.status,"rejected");assert.throws(()=>evalAt(c,"round1"));
 });
-test("reject stale mutation, unrelated role and invalid rating",()=>{let c=initial("after");assert.throws(()=>transition(c,"frontdesk",{version:2,action:"checkin"}));c=act(c,"frontdesk",{action:"checkin"});assert.throws(()=>evalAt(c,"round1"));assert.throws(()=>evalAt(c,"screening",{scores:{}}));assert.equal(writtenRating(40),2);});
+test("reject stale mutation, unrelated role and invalid rating",()=>{let c=initial("after");assert.throws(()=>transition(c,"frontdesk",{version:2,action:"checkin"}));c=act(c,"frontdesk",{action:"checkin"});assert.throws(()=>evalAt(c,"round1"));c=act(c,"screening",{action:"evaluate",decision:"advance"});assert.throws(()=>evalAt(c,"round1",{scores:{}}));assert.throws(()=>evalAt(c,"round1",{remarks:""}));assert.equal(writtenRating(40),2);});
+
+test("CV screening requires only valid decision, preserves attendance, audit and mail events",()=>{
+ let c=initial("after");
+ assert.throws(()=>transition(c,"screening",{version:0,action:"evaluate",decision:"advance"}));
+ c=act(c,"frontdesk",{action:"checkin"});
+ assert.throws(()=>transition(c,"screening",{version:c.version,action:"evaluate",decision:"maybe"}));
+ const accepted=transition(c,"screening",{version:c.version,action:"evaluate",decision:"advance"});
+ assert.equal(accepted.update.stage,"round1");
+ assert.equal(accepted.notice,"screening_advance");
+ const evaluation=accepted.update.evaluations.at(-1);
+ assert.equal(evaluation.total,null);assert.equal(evaluation.maxScore,null);
+ assert.deepEqual(evaluation.scores,{});assert.equal(evaluation.remarks,"");
+ const rejected=transition(c,"screening",{version:c.version,action:"evaluate",decision:"reject"});
+ assert.equal(rejected.update.status,"rejected");assert.equal(rejected.notice,"screening_reject");
+ assert.throws(()=>transition({...c,...rejected.update},"screening",{version:rejected.update.version,action:"evaluate",decision:"advance"}));
+});

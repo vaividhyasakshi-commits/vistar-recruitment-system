@@ -5,7 +5,7 @@ This branch is intentionally isolated from main. Do not deploy over a live event
 ## Workflow
 Default: registration (confirmed entry token) → reception attendance → HR CV screening → preliminary interview (AV Hall 2) → timed written test (Octagon) → subject expert → final HR negotiation → demo invitation / close. Rejection stops the workflow. A selectable server environment setting WALKIN_SCREENING_MODE=before follows the supplied PDF instead: registration acknowledgement → CV screening → confirmed invitation → check-in → preliminary interview. Mode is stored per application. Both modes use the same token number throughout.
 
-Each assessment uses ten draft rubric ratings (1–5, max 50). The score is not an automatic hiring decision. Professional conduct is assessed rather than appearance or demographic attributes. HR salary terms are visible only to HR/admin. Sensitive identity, family, background-check documents and reference contacts from the draft are deliberately deferred until school approves access and retention.
+CV screening requires only an accept/reject decision after reviewing the basic profile and CV; no ratings or mandatory remarks. Remaining assessments use ten draft rubric ratings (1–5, max 50). The score is not an automatic hiring decision. Professional conduct is assessed rather than appearance or demographic attributes. HR salary terms are visible only to HR/admin. Sensitive identity, family, background-check documents and reference contacts from the draft are deliberately deferred until school approves access and retention.
 
 ## Preview
 From repository root:
