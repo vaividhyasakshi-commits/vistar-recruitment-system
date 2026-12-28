@@ -3,8 +3,8 @@ const { rateLimit } = require("express-rate-limit");
 const { randomUUID, createHash } = require("node:crypto");
 const { FieldValue } = require("firebase-admin/firestore");
 const supabase = require("./supabase.cjs");
-const {resumeLimitMb,createAdmission,createResumeExtractor}=require("./registrationCapacity.cjs");
-const parseResume=createResumeExtractor();
+const {resumeLimitMb,createAdmission,extractResume}=require("./registrationCapacity.cjs");
+const {resumeFields}=require("./resumeHighlights.cjs");
 const admission=createAdmission(3);
 
 const {initial,tokenNumber}=require("./walkinWorkflow.cjs");
@@ -155,7 +155,7 @@ module.exports = function registerApplicationRoutes(app, db) {
         };
 
         try {
-          parsed = await parseResume(file.buffer, mimeType);
+          parsed = await extractResume(file.buffer, mimeType);
         } catch {
           console.warn("Resume extraction requires manual review.");
         }
@@ -171,18 +171,7 @@ module.exports = function registerApplicationRoutes(app, db) {
 
         uploadedPath = resumePath;
 
-        const summary = [
-          "Candidate-provided information:",
-          `Position: ${candidate.position}`,
-          `Qualification: ${candidate.qualification}`,
-          `Experience: ${candidate.experience} years`,
-          `Specialisation: ${candidate.subject || "Not provided"}`,
-          `Current Organisation: ${candidate.currentOrganisation || "Not provided"}`,
-          "",
-          parsed.text
-            ? "Extracted resume text (preview):\n" + parsed.text.slice(0, 3000)
-            : "Resume text could not be extracted. Review original resume."
-        ].join("\n");
+        const extracted=resumeFields(parsed);
 
         const receiptSecret=randomUUID()+randomUUID();
         const mode=process.env.WALKIN_SCREENING_MODE==="before"?"before":"after";
@@ -192,7 +181,7 @@ module.exports = function registerApplicationRoutes(app, db) {
           const [seq,dup]=await Promise.all([tx.get(counter),tx.get(duplicate)]);
           if(dup.exists)throw Object.assign(new Error("An application for this position already exists. Please contact HR for your token."),{status:409});
           const n=(seq.data()?.value||0)+1, token=tokenNumber(n);
-          const data={...candidate,...initial(mode),token,receiptSecret,resumePath,resumeFileName:file.originalname.slice(0,200),resumeMimeType:mimeType,resumeSize:file.size,resumeText:String(parsed.text||"").slice(0,12000),resumeSummary:summary,extractionStatus:parsed.extractionStatus,consent:true,createdAt:FieldValue.serverTimestamp(),updatedAtMs:Date.now()};
+          const data={...candidate,...initial(mode),token,receiptSecret,resumePath,resumeFileName:file.originalname.slice(0,200),resumeMimeType:mimeType,resumeSize:file.size,...extracted,consent:true,createdAt:FieldValue.serverTimestamp(),updatedAtMs:Date.now()};
           tx.set(counter,{value:n});
           tx.create(duplicate,{candidateId:id});
           tx.create(ref,data);

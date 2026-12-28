@@ -1,4 +1,5 @@
 const { randomUUID } = require("node:crypto");
+const {extractHighlights}=require("./resumeHighlights.cjs");
 const ROLES = ["screening","frontdesk","round1","round2","hr","admin"];
 const STAGES = { reception:"Reception", screening:"CV Screening", round1:"Preliminary Interview",  round2:"Subject Expert", hr:"Final HR", closed:"Demo Invitation"};
 const criteria = {
@@ -81,9 +82,9 @@ function project(c, role){
  const {id,token,fullName,position,subject,curriculum,stage,status,attendance,checkedInAt,version,workflowMode,test,updatedAtMs}=c;
  const basic={id,token,fullName,position,subject,curriculum,stage:effectiveStage(c),status,attendance,checkedInAt,version,workflowMode,test:role==="frontdesk"?undefined:test,updatedAtMs};
  if(role==="frontdesk")return basic;
- const {email,phone,city,qualification,experience,currentOrganisation,noticePeriod,resumeSummary,resumeText,extractionStatus,resumeFileName,evaluations,professionalQualification,gradePreference,boardsTaught,teachingEligibility,certifications,languages,digitalTools,reasonForChange,source}=c;
+ const {email,phone,city,qualification,experience,currentOrganisation,noticePeriod,resumeSummary,resumeText,resumeHighlights,extractionReason,extractionStatus,resumeFileName,evaluations,professionalQualification,gradePreference,boardsTaught,teachingEligibility,certifications,languages,digitalTools,reasonForChange,source}=c;
  const order=["screening","round1","round2","hr"];
  const history=(evaluations||[]).filter(e=>role==="admin"||(order.indexOf(e.role)>=0&&order.indexOf(e.role)<=order.indexOf(role)));
- return {...basic,email,phone,city,qualification,experience,currentOrganisation,noticePeriod,resumeSummary,resumeText,extractionStatus,resumeFileName,professionalQualification,gradePreference,boardsTaught,teachingEligibility,certifications,languages,digitalTools,reasonForChange,source,evaluations:history,...(role==="admin"||role==="hr"?{demoTopic:c.demoTopic,timeline:c.timeline}: {})};
+ return {...basic,email,phone,city,qualification,experience,currentOrganisation,noticePeriod,resumeSummary,resumeText,resumeHighlights:resumeHighlights??(resumeText?extractHighlights(resumeText):[]),extractionReason,extractionStatus,resumeFileName,professionalQualification,gradePreference,boardsTaught,teachingEligibility,certifications,languages,digitalTools,reasonForChange,source,evaluations:history,...(role==="admin"||role==="hr"?{demoTopic:c.demoTopic,timeline:c.timeline}: {})};
 }
 module.exports={ROLES,STAGES,criteria,tokenNumber,initial,transition,canSee,project,writtenRating};

@@ -8,13 +8,13 @@ function createAdmission(max=3){
   get active(){return active;}
  };
 }
-const manual=()=>({text:"",extractionStatus:"manual_review_required"});
+const manual=(reason="parse_error")=>({text:"",extractionStatus:"manual_review_required",reason});
 // Serial extraction protects a small instance; unavailable extraction never blocks registration.
 function createResumeExtractor(workerFactory=(data)=>new Worker(join(__dirname,"resumeWorker.cjs"),{workerData:data,resourceLimits:{maxOldGenerationSizeMb:96,maxYoungGenerationSizeMb:16}}),timeoutMs=20000){
  let tail=Promise.resolve();
  let queued=0;
  return async(buffer,mimeType)=>{
-  if(queued>=3)return manual();
+  if(queued>=3)return manual("busy");
   queued++;
   const previous=tail;
   let unlock;tail=new Promise(resolve=>{unlock=resolve;});
@@ -23,7 +23,7 @@ function createResumeExtractor(workerFactory=(data)=>new Worker(join(__dirname,"
   try{
    return await new Promise(resolve=>{
     worker=workerFactory({buffer,mimeType});
-    timer=setTimeout(()=>resolve(manual()),timeoutMs);
+    timer=setTimeout(()=>resolve(manual("timeout")),timeoutMs);
     worker.once("message",result=>resolve(result?.extractionStatus?result:manual()));
     worker.once("error",()=>resolve(manual()));
     worker.once("exit",()=>resolve(manual()));
@@ -32,4 +32,5 @@ function createResumeExtractor(workerFactory=(data)=>new Worker(join(__dirname,"
   finally{clearTimeout(timer);if(worker)await worker.terminate().catch(()=>{});queued--;unlock();}
  };
 }
-module.exports={resumeLimitMb,createAdmission,createResumeExtractor};
+const extractResume=createResumeExtractor();
+module.exports={resumeLimitMb,createAdmission,createResumeExtractor,extractResume};

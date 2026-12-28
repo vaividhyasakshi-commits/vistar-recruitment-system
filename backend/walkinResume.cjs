@@ -1,7 +1,37 @@
-const {canSee}=require("./walkinWorkflow.cjs");
+const {canSee,project}=require("./walkinWorkflow.cjs");
+const {createAdmission,extractResume}=require("./registrationCapacity.cjs");
+const {resumeFields}=require("./resumeHighlights.cjs");
+const retryAdmission=createAdmission(1);
 const supabase = require("./supabase.cjs");
 
 module.exports = function registerResumeRoutes(app, db, requireAuth) {
+
+  app.post("/api/walkin/candidates/:id/resume/extract",requireAuth,async(req,res)=>{
+    if(!["screening","admin"].includes(req.user.role))return res.status(403).json({error:"Access denied."});
+    const release=retryAdmission.acquire();
+    if(!release)return res.status(503).json({error:"Another CV is being read. Please try again shortly."});
+    try{
+      const ref=db.collection("walkinCandidates").doc(req.params.id);
+      const snapshot=await ref.get(),candidate=snapshot.data();
+      if(!candidate)return res.status(404).json({error:"Candidate not found."});
+      if(!canSee(candidate,req.user.role))return res.status(403).json({error:"Access denied."});
+      if(!candidate.resumePath||!candidate.resumeMimeType)return res.status(404).json({error:"Original CV unavailable."});
+      const {data,error}=await supabase.storage.from(process.env.SUPABASE_BUCKET||"resumes").download(candidate.resumePath);
+      if(error||!data)throw new Error("CV download failed");
+      if(data.size>5*1024*1024)return res.status(400).json({error:"Original CV exceeds the supported re-extraction size."});
+      const extracted=resumeFields(await extractResume(Buffer.from(await data.arrayBuffer()),candidate.resumeMimeType));
+      if(extracted.extractionReason==="busy")return res.status(503).json({error:"CV extraction is busy. Please try again shortly."});
+      const result=await db.runTransaction(async tx=>{
+        const latest=(await tx.get(ref)).data();
+        if(!latest||latest.resumePath!==candidate.resumePath||!canSee(latest,req.user.role))throw new Error("Candidate changed; refresh.");
+        if(extracted.extractionStatus!=="extracted"&&latest.extractionStatus==="extracted"&&latest.resumeText)return latest;
+        const update={...extracted,updatedAtMs:Date.now()};tx.update(ref,update);return {...latest,...update};
+      });
+      res.set("Cache-Control","no-store");
+      return res.json({candidate:project({...result,id:ref.id},req.user.role)});
+    }catch(e){console.warn("CV re-extraction could not complete.");return res.status(500).json({error:"Unable to re-read CV. Please open the original CV or try again."});}
+    finally{release();}
+  });
 
   app.get("/api/walkin/candidates/:id/resume", requireAuth, async (req, res) => {
     try {
