@@ -3,7 +3,8 @@ const DOCX="application/vnd.openxmlformats-officedocument.wordprocessingml.docum
 const cleanText=text=>String(text||"").replace(/\u0000/g,"").replace(/--\s*\d+\s+of\s+\d+\s*--/gi,"").trim();
 async function pdfText(buffer){
  // Read the embedded PDF text directly, without canvas rendering or font-face loading.
- const {getDocument}=await import("pdfjs-dist/legacy/build/pdf.mjs");
+ const {getResolvedPDFJS}=await import("unpdf");
+ const {getDocument}=await getResolvedPDFJS();
  const task=getDocument({data:Uint8Array.from(buffer),disableFontFace:true,useSystemFonts:false,isEvalSupported:false,stopAtErrors:false,verbosity:0});
  try{
   const doc=await task.promise;const pages=[];let length=0;

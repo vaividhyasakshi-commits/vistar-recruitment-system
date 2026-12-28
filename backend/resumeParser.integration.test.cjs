@@ -1,6 +1,6 @@
 const test=require("node:test"),assert=require("node:assert/strict");
 const {extractResume}=require("./registrationCapacity.cjs");
-let installed=true;try{require.resolve("pdf-parse");require.resolve("pdfjs-dist/legacy/build/pdf.mjs");}catch{installed=false;}
+let installed=true;try{require.resolve("unpdf");}catch{installed=false;}
 function samplePdf(){
  const stream="BT /F1 12 Tf 72 700 Td (Education) Tj 0 -20 Td (Bachelor of Education - Example University) Tj 0 -20 Td (Work Experience) Tj 0 -20 Td (TGT Mathematics - Example School) Tj ET";
  const objects=["<< /Type /Catalog /Pages 2 0 R >>","<< /Type /Pages /Kids [3 0 R] /Count 1 >>","<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>","<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>","<< /Length "+Buffer.byteLength(stream)+" >>\nstream\n"+stream+"\nendstream"];
