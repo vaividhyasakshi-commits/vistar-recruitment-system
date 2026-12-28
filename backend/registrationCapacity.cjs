@@ -1,4 +1,4 @@
-const {Worker}=require("node:worker_threads");
+const {fork}=require("node:child_process");
 const {join}=require("node:path");
 function resumeLimitMb(value){const n=Number(value);return Number.isFinite(n)&&n>=0.5?Math.min(1.5,n):1.5;}
 function createAdmission(max=3){
@@ -9,8 +9,26 @@ function createAdmission(max=3){
  };
 }
 const manual=(reason="parse_error")=>({text:"",extractionStatus:"manual_review_required",reason});
-// Serial extraction protects a small instance; unavailable extraction never blocks registration.
-function createResumeExtractor(workerFactory=(data)=>new Worker(join(__dirname,"resumeWorker.cjs"),{workerData:data,resourceLimits:{maxOldGenerationSizeMb:96,maxYoungGenerationSizeMb:16}}),timeoutMs=20000){
+// PDF.js 5.x can crash the host when imported inside a Windows worker thread.
+// Use one isolated OS process, never load a PDF parser in the API process.
+function createParserProcess(data){
+ const child=fork(join(__dirname,"resumeWorker.cjs"),[],{
+  execArgv:["--max-old-space-size=128"],
+  stdio:["ignore","ignore","pipe","ipc"],
+  serialization:"advanced",
+  windowsHide:true
+ });
+ // Drain stderr promptly. Only parser diagnostics are printed, never CV text.
+ child.stderr?.on("data",chunk=>{const msg=String(chunk).trim();if(msg)console.warn("[CV parser]",msg.slice(0,500));});
+ const closed=new Promise(resolve=>child.once("close",resolve));
+ child.terminate=async()=>{
+  if(child.exitCode===null&&child.signalCode===null){try{child.kill("SIGTERM");}catch{}}
+  await closed;
+ };
+ child.send(data,error=>{if(error)child.emit("error",error);});
+ return child;
+}
+function createResumeExtractor(workerFactory=createParserProcess,timeoutMs=25000){
  let tail=Promise.resolve();
  let queued=0;
  return async(buffer,mimeType)=>{
@@ -19,18 +37,19 @@ function createResumeExtractor(workerFactory=(data)=>new Worker(join(__dirname,"
   const previous=tail;
   let unlock;tail=new Promise(resolve=>{unlock=resolve;});
   await previous;
-  let worker,timer;
+  let worker,timer,settled=false;
   try{
    return await new Promise(resolve=>{
+    const finish=result=>{if(settled)return;settled=true;resolve(result);};
     worker=workerFactory({buffer,mimeType});
-    timer=setTimeout(()=>resolve(manual("timeout")),timeoutMs);
-    worker.once("message",result=>resolve(result?.extractionStatus?result:manual()));
-    worker.once("error",()=>resolve(manual()));
-    worker.once("exit",()=>resolve(manual()));
+    timer=setTimeout(()=>finish(manual("timeout")),timeoutMs);
+    worker.once("message",result=>finish(result?.extractionStatus?result:manual()));
+    worker.on("error",error=>{if(!settled)console.warn("[CV parser] child process error:",error?.code||error?.name||"unknown");finish(manual("parser_process_error"));});
+    worker.once("exit",(code,signal)=>{if(!settled)console.warn("[CV parser] child exited:",code,signal||"");finish(manual("parser_process_exit"));});
    });
   }catch{return manual();}
   finally{clearTimeout(timer);if(worker)await worker.terminate().catch(()=>{});queued--;unlock();}
  };
 }
 const extractResume=createResumeExtractor();
-module.exports={resumeLimitMb,createAdmission,createResumeExtractor,extractResume};
+module.exports={resumeLimitMb,createAdmission,createParserProcess,createResumeExtractor,extractResume};

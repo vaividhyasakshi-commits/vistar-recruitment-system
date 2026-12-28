@@ -32,3 +32,16 @@ test("worker timeout and errors do not lose registrations",async()=>{
  assert.equal((await extractor(Buffer.alloc(0),"application/pdf")).extractionStatus,"manual_review_required");
  assert.equal(terminated,1);
 });
+
+test("parser crash returns diagnostic failure and subsequent extraction still runs",async()=>{
+ let calls=0;
+ const extractor=createResumeExtractor(()=>{
+  const worker=new EventEmitter();worker.terminate=async()=>{};
+  if(++calls===1)setImmediate(()=>worker.emit("exit",3221225477,null));
+  else setImmediate(()=>worker.emit("message",{text:"resume",extractionStatus:"extracted"}));
+  return worker;
+ },1000);
+ const failed=await extractor(Buffer.from("bad"),"application/pdf");
+ assert.equal(failed.extractionStatus,"manual_review_required");assert.equal(failed.reason,"parser_process_exit");
+ assert.equal((await extractor(Buffer.from("good"),"application/pdf")).extractionStatus,"extracted");
+});

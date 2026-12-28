@@ -9,7 +9,7 @@ async function pdfText(buffer){
   if(result.text?.replace(/--\s*\d+\s+of\s+\d+\s*--/gi,"").trim())return result.text;
  }catch(error){
   // Retry through the underlying PDF.js text API without exposing document contents.
-  console.warn("Primary PDF text extraction failed; trying text-only fallback.");
+  console.warn("Primary PDF text extraction failed; trying text-only fallback.",error?.name||"Error",error?.code||"");
  }finally{if(parser)await parser.destroy().catch(()=>{});}
  // pdfjs-dist is a locked dependency of pdf-parse. This fallback reads text, not OCR.
  const {getDocument}=await import("pdfjs-dist/legacy/build/pdf.mjs");
