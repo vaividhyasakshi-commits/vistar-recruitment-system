@@ -35,6 +35,15 @@ module.exports=function(app,db,requireAuth){
  }));
  app.get("/api/walkin/mail",requireAuth,handler(async(req,res)=>{
   if(req.user.role!=="admin")deny("Access denied.",403);
+  if(req.query.summary==="1")return res.json(mailStatus());
+  if(req.query.candidateId!==undefined){
+   const id=req.query.candidateId;
+   if(typeof id!=="string"||!id||id.length>100||id.includes("/"))deny("Invalid candidate ID.",400);
+   const [candidate,messages]=await Promise.all([candidates.doc(id).get(),outbox.where("candidateId","==",id).get()]);
+   if(!candidate.exists)deny("Candidate not found.",404);
+   const jobs=messages.docs.map(d=>{const {candidateId,event,to,subject,body,status,attempts,lastError,createdAtMs,sentAt}=d.data();return {id:d.id,candidateId,event,to,subject,body,status,attempts,lastError,createdAtMs,sentAt};}).sort((a,b)=>(a.createdAtMs||0)-(b.createdAtMs||0)||a.id.localeCompare(b.id));
+   return res.json({candidate:project({...candidate.data(),id},"admin"),jobs,...mailStatus()});
+  }
   let q=outbox.orderBy("createdAtMs","desc").orderBy(FieldPath.documentId(),"desc");
   if(req.query.cursor){
    const after=await outbox.doc(String(req.query.cursor)).get();
