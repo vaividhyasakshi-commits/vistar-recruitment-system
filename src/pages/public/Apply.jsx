@@ -15,7 +15,8 @@ const initialForm = {
   qualification: "",
   experience: "",
   currentOrganisation: "",
-  noticePeriod: ""
+  noticePeriod: "",
+  curriculum:"", professionalQualification:"", gradePreference:"", boardsTaught:"", source:"", teachingEligibility:"", certifications:"", languages:"", digitalTools:"", reasonForChange:""
 };
 
 export default function Apply() {
@@ -25,6 +26,7 @@ export default function Apply() {
   const [message, setMessage] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [applicationId, setApplicationId] = useState("");
+  const [receipt,setReceipt]=useState(null);
 
   function update(e) {
     setForm(prev => ({
@@ -73,6 +75,7 @@ export default function Apply() {
       const result = await submitApplication(form, resume, consent);
 
       setApplicationId(result.applicationId);
+      setReceipt(result);
       setForm(initialForm);
       setResume(null);
       setConsent(false);
@@ -94,9 +97,20 @@ export default function Apply() {
     ["qualification", "Highest Qualification", "text", "Enter your qualification"],
     ["experience", "Total Experience (Years)", "number", "Enter years of experience"],
     ["currentOrganisation", "Current Organisation", "text", "Enter organisation name"],
-    ["noticePeriod", "Notice Period", "text", "Immediate / 30 days / Other"]
+    ["noticePeriod", "Notice Period", "text", "Immediate / 30 days / Other"],
+    ["curriculum","Curriculum / Wing","text","CBSE / Cambridge / IBDP"],
+    ["professionalQualification","Teaching Qualification","text","B.Ed. / D.El.Ed. / Equivalent"],
+    ["gradePreference","Classes / Programme","text","Classes you can teach"],
+    ["boardsTaught","Boards Taught","text","CBSE / Cambridge / IB / Other"],
+    ["source","How did you hear about us?","text","Website / Referral / Job portal / Other"],
+    ["teachingEligibility","CTET / TET Status","text","Status and year, where applicable"],
+    ["certifications","Other Certifications","text","Training and certificates"],
+    ["languages","Languages","text","Languages spoken / read / written"],
+    ["digitalTools","Digital Teaching Tools","text","Platforms used"],
+    ["reasonForChange","Reason for Change","text","Professional motivation"]
   ];
 
+  const optional = ["subject","currentOrganisation","curriculum","professionalQualification","gradePreference","boardsTaught","source","teachingEligibility","certifications","languages","digitalTools","reasonForChange"];
   return (
     <div className="min-h-screen flex flex-col bg-[#F5F7FA]">
 
@@ -159,10 +173,12 @@ export default function Apply() {
             </p>
 
             <div className="bg-slate-50 rounded-xl p-5 mt-6">
-              <p className="text-xs text-slate-500">Application Reference</p>
+              <p className="text-xs text-slate-500">Candidature Token</p>
               <p className="font-semibold text-[#102B46] mt-2 break-all">
-                {applicationId}
+                {receipt?.token}
               </p>
+              <p className="text-sm text-slate-500 mt-2">{receipt?.confirmed?"Keep this token for gate and front desk verification.":"Wait for HR confirmation before attending."}</p>
+              <a className="inline-block mt-4 bg-[#102B46] px-5 py-3 rounded-lg text-white font-semibold" href={`/token/${applicationId}/${receipt?.receiptSecret}`}>View and download token PDF</a>
             </div>
           </div>
         ) : (
@@ -191,7 +207,7 @@ export default function Apply() {
                 <label htmlFor={name}
                   className="block text-sm font-medium text-slate-700 mb-2">
                   {label}
-                  {!["subject", "currentOrganisation"].includes(name) &&
+                  {!optional.includes(name) &&
                     <span className="text-red-500 ml-1">*</span>}
                 </label>
 
@@ -202,7 +218,7 @@ export default function Apply() {
                   value={form[name]}
                   onChange={update}
                   placeholder={placeholder}
-                  required={!["subject", "currentOrganisation"].includes(name)}
+                  required={!optional.includes(name)}
                   min={type === "number" ? 0 : undefined}
                   max={type === "number" ? 70 : undefined}
                   step={type === "number" ? 0.5 : undefined}
@@ -288,4 +304,5 @@ export default function Apply() {
     </div>
   );
 }
+
 

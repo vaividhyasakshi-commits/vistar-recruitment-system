@@ -1,500 +1,73 @@
+import {useEffect,useMemo,useRef,useState} from "react";
+import {useAuth} from "../../context/AuthContext";
+import {branding} from "../../config/branding";
+import {criteria,stages} from "../../config/walkin";
+import {request} from "../../services/walkinService";
+import {openResume} from "../../services/resumeService";
+import { Search,LogOut,Download,RefreshCw,X,FileText,ChevronRight} from "lucide-react";
 import toast from "react-hot-toast";
-import { useState } from "react";
-import useCandidates from "../../hooks/useCandidates";
-import { openResume } from "../../services/resumeService";
-import { saveEvaluation } from "../../services/evaluationService";
-import CandidateProfile from "../../components/candidates/CandidateProfile";
-import { useAuth } from "../../context/AuthContext";
-import { branding } from "../../config/branding";
-import Footer from "../../components/layout/Footer";
-
-import {
-  LayoutDashboard, Users, Clock, CheckCircle2,
-  ArrowUpRight, XCircle, LogOut, Search,
-  ChevronDown, ShieldCheck, Menu, X,
-  ClipboardList, Mail, BarChart3, PauseCircle
-} from "lucide-react";
-
-const titles = {
-  round1: "Preliminary Screening",
-  round2: "Subject Assessment",
-  round3: "Principal Interaction",
-  round4: "Classroom Demo",
-  round5: "HR Assessment",
-  admin: "HR Master Administration"
-};
-
-export default function Dashboard() {
-  const { session, logout } = useAuth();
-  const [activeTab, setActiveTab] = useState("Overview");
-  const [search, setSearch] = useState("");
-  const [mobileMenu, setMobileMenu] = useState(false);
-
-  const isAdmin = session.role === "admin";
-
-  const { candidates, loading, error } = useCandidates(session.role);
-  const [selectedId, setSelectedId] = useState(null);
-  const [submitting, setSubmitting] = useState(false);
-  const [evaluationVersion, setEvaluationVersion] = useState(0);
-
-  const selectedCandidate = candidates.find(c => c.id === selectedId);
-
-  function getStatus(candidate) {
-    if (isAdmin) return candidate.status;
-
-    if (candidate.currentRound === session.role) {
-      return candidate.status;
-    }
-
-    if (candidate.evaluations?.some(
-      e => e.role === session.role && e.decision === "advance"
-    )) {
-      return "forwarded";
-    }
-
-    return "completed";
-  }
-
-  const counts = {
-    total: candidates.length,
-    pending: candidates.filter(c => getStatus(c) === "pending").length,
-    forwarded: candidates.filter(c => isAdmin
-      ? c.accessibleRounds?.length > 1
-      : getStatus(c) === "forwarded").length,
-    rejected: candidates.filter(c => getStatus(c) === "rejected").length
-  };
-
-  const statusLabels = {
-    pending: "Pending",
-    hold: "On Hold",
-    forwarded: "Forwarded",
-    completed: "Completed",
-    rejected: "Rejected",
-    selected: "Recommended"
-  };
-
-  const statusColors = {
-    pending: "bg-amber-50 text-amber-700",
-    hold: "bg-orange-50 text-orange-700",
-    forwarded: "bg-blue-50 text-blue-700",
-    completed: "bg-emerald-50 text-emerald-700",
-    rejected: "bg-red-50 text-red-700",
-    selected: "bg-emerald-50 text-emerald-700"
-  };
-
-  const filteredCandidates = candidates.filter(candidate => {
-    const term = search.trim().toLowerCase();
-
-    const matchesSearch = [
-      candidate.fullName,
-      candidate.email,
-      candidate.phone,
-      candidate.position,
-      candidate.subject
-    ].some(value => String(value || "").toLowerCase().includes(term));
-
-    const status = getStatus(candidate);
-
-    const matchesTab = {
-      "Overview": isAdmin || ["pending", "hold"].includes(status),
-      "All Candidates": true,
-      "Pending": status === "pending",
-      "On Hold": status === "hold",
-      "Completed": ["completed", "forwarded", "selected"].includes(status),
-      "Forwarded": isAdmin
-        ? candidate.accessibleRounds?.length > 1
-        : status === "forwarded",
-      "Rejected": status === "rejected"
-    };
-
-    return matchesSearch && Boolean(matchesTab[activeTab]);
-  });
-
-  const statValues = {
-    "Total Candidates": counts.total,
-    "Pending Assessment": counts.pending,
-    "Forwarded": counts.forwarded,
-    "Rejected": counts.rejected
-  };
-
-  async function handleEvaluation(candidateId, evaluation) {
-    if (submitting) return;
-
-    
-
-    setSubmitting(true);
-
-    try {
-      const result = await saveEvaluation(
-        candidateId,
-        evaluation,
-        evaluationVersion
-      );
-
-      setSelectedId(null);
-
-      toast(
-        result.status === "selected"
-          ? "Candidate recommended for selection."
-          : "Assessment saved successfully."
-      );
-
-    } catch (error) {
-      toast(error.message);
-    } finally {
-      setSubmitting(false);
-    }
-  }
-
-  const navigation = [
-    [LayoutDashboard, "Overview"],
-    [Users, "All Candidates"],
-    [Clock, "Pending"],
-    [PauseCircle, "On Hold"],
-    [CheckCircle2, "Completed"],
-    [ArrowUpRight, "Forwarded"],
-    [XCircle, "Rejected"],
-    ...(isAdmin ? [
-      [Mail, "Email Management"],
-      [BarChart3, "Reports"]
-    ] : [])
-  ];
-
-  const stats = [
-    [Users, "Total Candidates", "bg-blue-50 text-blue-700"],
-    [Clock, "Pending Assessment", "bg-amber-50 text-amber-700"],
-    [ArrowUpRight, "Forwarded", "bg-emerald-50 text-emerald-700"],
-    [XCircle, "Rejected", "bg-red-50 text-red-700"]
-  ];
-
-  return (
-    <div className="min-h-screen flex bg-[#F5F7FA]">
-
-      {mobileMenu && (
-        <div
-          className="fixed inset-0 bg-black/40 z-30 lg:hidden"
-          onClick={() => setMobileMenu(false)}
-        />
-      )}
-
-      <aside className={`fixed inset-y-0 left-0 z-40 w-[265px]
-        bg-[#102B46] text-white flex flex-col
-        transition-transform duration-300
-        ${mobileMenu ? "translate-x-0" : "-translate-x-full"}
-        lg:translate-x-0`}>
-
-        <div className="p-6 border-b border-white/10">
-          <div className="flex items-center gap-3">
-            <div className="bg-white rounded-xl overflow-hidden shrink-0">
-              <img
-                src={branding.logo}
-                alt="Kothari"
-                className="w-14 h-14 object-contain"
-              />
-            </div>
-            <div>
-              <h1 className="text-sm font-semibold leading-snug">
-                Kothari International School
-              </h1>
-              <p className="text-xs text-white/50 mt-1">Noida, India</p>
-            </div>
-          </div>
-        </div>
-
-        <div className="px-5 pt-7 pb-3">
-          <p className="text-[10px] font-semibold tracking-[0.18em] text-white/40 uppercase">
-            Recruitment Workspace
-          </p>
-        </div>
-
-        <nav className="px-3 space-y-1.5 flex-1 overflow-y-auto">
-          {navigation.map(([Icon, label]) => (
-            <button
-              key={label}
-              onClick={() => {
-                setActiveTab(label);
-                setMobileMenu(false);
-              }}
-              className={`w-full flex items-center gap-3 px-4 py-3.5
-                rounded-xl text-sm text-left transition
-                ${activeTab === label
-                  ? "bg-[#214D78] text-white"
-                  : "text-white/65 hover:bg-white/5 hover:text-white"}`}
-            >
-              <Icon size={19} />
-              {label}
-            </button>
-          ))}
-        </nav>
-
-        <div className="p-4 border-t border-white/10">
-          <div className="bg-white/5 rounded-xl p-4 mb-3">
-            <div className="flex items-center gap-2 text-[#D5B77B]">
-              <ShieldCheck size={17} />
-              <span className="text-xs font-semibold">Authorised Access</span>
-            </div>
-            <p className="text-xs text-white/60 mt-2">
-              {titles[session.role]}
-            </p>
-          </div>
-
-          <button
-            onClick={logout}
-            className="w-full flex items-center gap-3 px-4 py-3
-              rounded-xl text-sm text-white/70 hover:bg-white/10"
-          >
-            <LogOut size={18} />
-            Sign Out
-          </button>
-        </div>
-      </aside>
-
-      <div className="lg:ml-[265px] flex-1 min-w-0 flex flex-col min-h-screen">
-
-        <header className="sticky top-0 z-20 bg-white border-b
-          border-slate-200 px-5 lg:px-8 py-4 flex
-          items-center justify-between gap-4">
-
-          <div className="flex items-center gap-3">
-            <button
-              onClick={() => setMobileMenu(!mobileMenu)}
-              className="lg:hidden text-[#102B46]"
-            >
-              <Menu size={24} />
-            </button>
-            <div>
-              <p className="text-xs text-slate-400">Recruitment Portal</p>
-              <h2 className="text-sm font-semibold text-[#102B46]">
-                {activeTab}
-              </h2>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-[#102B46]
-              text-white flex items-center justify-center font-semibold">
-              {isAdmin ? "HR" : session.role.replace("round", "R")}
-            </div>
-            <div className="hidden sm:block">
-              <p className="text-sm font-semibold text-[#102B46]">
-                {isAdmin ? "HR Administrator" : `Round ${session.role.slice(-1)} Panel`}
-              </p>
-              <p className="text-xs text-slate-400">Recruitment Team</p>
-            </div>
-          </div>
-        </header>
-
-        <main className="flex-1 p-5 lg:p-8">
-
-          <div className="rounded-2xl bg-gradient-to-r
-            from-[#102B46] to-[#214D78] text-white p-7 lg:p-9">
-
-            <p className="text-[#D5B77B] text-xs uppercase
-              font-semibold tracking-[0.15em]">
-              {isAdmin ? "Master Administration" : `Recruitment Round 0${session.role.slice(-1)}`}
-            </p>
-
-            <h1 className="text-2xl lg:text-3xl font-semibold mt-3">
-              {titles[session.role]}
-            </h1>
-
-            <p className="text-white/65 text-sm mt-3 max-w-xl">
-              Manage applications, review candidate profiles and
-              streamline your recruitment process.
-            </p>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2
-            xl:grid-cols-4 gap-5 mt-6">
-
-            {stats.map(([Icon, label, color]) => (
-              <div key={label} className="bg-white border
-                border-slate-200 rounded-2xl p-5 shadow-sm">
-
-                <div className={`w-11 h-11 rounded-xl
-                  flex items-center justify-center ${color}`}>
-                  <Icon size={22} />
-                </div>
-
-                <p className="text-sm text-slate-500 mt-4">{label}</p>
-                <h3 className="text-3xl font-semibold text-[#102B46] mt-2">
-                  {loading || error ? "--" : statValues[label]}
-                </h3>
-              </div>
-            ))}
-          </div>
-
-          <div className="bg-white border border-slate-200
-            rounded-2xl mt-7 overflow-hidden shadow-sm">
-
-            <div className="p-6 flex flex-wrap
-              items-center justify-between gap-4">
-
-              <div>
-                <h2 className="text-lg font-semibold text-[#102B46]">
-                  {activeTab === "Overview" ? "Candidate Applications" : activeTab}
-                </h2>
-                <p className="text-sm text-slate-400 mt-1">
-                  Recruitment management workspace
-                </p>
-              </div>
-
-              <div className="relative">
-                <Search size={17} className="absolute left-3
-                  top-1/2 -translate-y-1/2 text-slate-400" />
-
-                <input
-                  value={search}
-                  onChange={e => setSearch(e.target.value)}
-                  placeholder="Search candidates..."
-                  className="border border-slate-200 rounded-xl
-                    pl-10 pr-4 py-3 text-sm outline-none
-                    focus:border-[#214D78] w-full sm:w-64"
-                />
-              </div>
-            </div>
-
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm text-left">
-                <thead className="bg-[#F8FAFC] border-y
-                  border-slate-100 text-slate-500">
-                  <tr>
-                    {["Candidate Name", "Applied Position",
-                      "Experience", "Status", "Action"].map(label => (
-                      <th key={label}
-                        className="px-6 py-4 font-medium whitespace-nowrap">
-                        {label}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-
-                <tbody>
-  {loading || error || !filteredCandidates.length ? (
-    <tr>
-      <td colSpan={5} className="py-16 text-center">
-        <div className="w-16 h-16 rounded-2xl bg-slate-50
-          mx-auto flex items-center justify-center">
-          <ClipboardList size={30} className="text-slate-300" />
-        </div>
-
-        <h3 className="font-semibold text-[#102B46] mt-4">
-          {loading
-            ? "Loading candidates..."
-            : error
-            ? "Unable to load candidates"
-            : ["Email Management", "Reports"].includes(activeTab)
-            ? "Module under development"
-            : "No candidates found"}
-        </h3>
-
-        <p className="text-sm text-slate-400 mt-2">
-          {error || (
-            loading
-              ? "Connecting to recruitment database."
-              : ["Email Management", "Reports"].includes(activeTab)
-              ? "This module will be connected in a later step."
-              : "Candidate applications will appear here."
-          )}
-        </p>
-      </td>
-    </tr>
-  ) : (
-    filteredCandidates.map(candidate => {
-      const status = getStatus(candidate);
-
-      return (
-        <tr key={candidate.id}
-          className="border-b border-slate-100 hover:bg-slate-50">
-
-          <td className="px-6 py-5">
-            <div className="flex items-center gap-3">
-              <div className="w-11 h-11 rounded-xl bg-blue-50
-                text-[#214D78] flex items-center justify-center
-                font-semibold shrink-0">
-                {(candidate.fullName || "?").charAt(0).toUpperCase()}
-              </div>
-              <div>
-                <p className="font-semibold text-[#102B46]">
-                  {candidate.fullName}
-                </p>
-                <p className="text-xs text-slate-400 mt-1">
-                  {candidate.email}
-                </p>
-              </div>
-            </div>
-          </td>
-
-          <td className="px-6 py-5">
-            <p className="font-medium text-slate-700">
-              {candidate.position}
-            </p>
-            <p className="text-xs text-slate-400 mt-1">
-              {candidate.subject || ""}
-            </p>
-          </td>
-
-          <td className="px-6 py-5 whitespace-nowrap">
-            {candidate.experience != null
-              ? `${candidate.experience} Years`
-              : "Not provided"}
-          </td>
-
-          <td className="px-6 py-5">
-            <span className={`px-3 py-1.5 rounded-full text-xs
-              font-medium whitespace-nowrap ${
-                statusColors[status] || "bg-slate-100 text-slate-600"
-              }`}>
-              {statusLabels[status] || status || "Unknown"}
-            </span>
-
-            {isAdmin && (
-              <p className="text-xs text-slate-400 mt-2">
-                {titles[candidate.currentRound] || "Final Stage"}
-              </p>
-            )}
-          </td>
-
-          <td className="px-6 py-5">
-            <button
-              onClick={() => {
-  setEvaluationVersion(candidate.evaluations?.length || 0);
-  setSelectedId(candidate.id);
-}}
-              className="bg-[#102B46] text-white px-4 py-2.5
-                rounded-lg text-xs font-medium whitespace-nowrap
-                hover:bg-[#214D78]">
-              View Profile
-            </button>
-          </td>
-        </tr>
-      );
-    })
-  )}
-</tbody>
-              </table>
-            </div>
-
-          </div>
-        </main>
-
-        <Footer />
-
-        {selectedCandidate && (
-          <CandidateProfile
-            candidate={selectedCandidate}
-            role={session.role}
-            onClose={() => setSelectedId(null)}
-            onEvaluate={handleEvaluation}
-            onOpenResume={openResume}
-            submitting={submitting}
-          />
-        )}
-      </div>
-    </div>
-  );
+const titles={screening:"HR · CV Screening",frontdesk:"Front Desk Attendance",round1:"Preliminary Interview · AV Hall 2",testdesk:"Written Test · Octagon",round2:"Subject Expert · Octagon",hr:"Final HR Discussion",admin:"Master Administration"};
+const btn="px-4 py-2.5 rounded-lg text-sm font-semibold bg-[#102B46] text-white disabled:opacity-40 hover:bg-[#214D78]";
+const field="w-full border border-slate-300 rounded-lg px-3 py-2.5 bg-white text-sm";
+function status(c){return c.status==="rejected"?"Rejected":c.status==="demo_invited"?"Demo invited":c.stage==="reception"?"Awaiting arrival":stages[c.stage]||c.stage;}
+function csvDownload(rows,name){
+ const safe=x=>{let s=String(x??"");if(/^[=+\-@\t\r\n]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"';};
+ const csv="\uFEFF"+rows.map(r=>r.map(safe).join(",")).join("\r\n");const url=URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8"}));const a=document.createElement("a");a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
-
-
-
-
+function guardExport(candidates){
+ const eligible=candidates.filter(c=>c.status!=="rejected"&&(c.workflowMode!=="before"||c.attendance==="present"||c.stage==="reception"));
+ csvDownload([["Token","Candidate Name","Position","Subject","Attendance"],...eligible.sort((a,b)=>a.token.localeCompare(b.token)).map(c=>[c.token,c.fullName,c.position,c.subject,c.attendance==="present"?"Present":"Pending"])],"KIS_Guard_Token_List.csv");
+}
+function Timer({test}){
+ const [now,setNow]=useState(Date.now());useEffect(()=>{const id=setInterval(()=>setNow(Date.now()),1000);return()=>clearInterval(id)},[]);
+ if(!test?.deadlineAt)return <p className="text-slate-500">Not started · 40 minutes</p>;
+ const seconds=Math.max(0,Math.ceil((test.deadlineAt-(test.submittedAt||now))/1000));
+ return <div><span className="font-bold text-3xl tabular-nums text-[#102B46]">{String(Math.floor(seconds/60)).padStart(2,"0")}:{String(seconds%60).padStart(2,"0")}</span><p className="text-xs text-slate-500">{test.submittedAt?"Submitted":seconds===0?"Time up · collect paper":"Time remaining"}</p></div>;
+}
+function Assessment({candidate,role,onAction,busy}){
+ const [scores,setScores]=useState({}),[remarks,setRemarks]=useState(""),[testPercent,setTestPercent]=useState("");
+ const [terms,setTerms]=useState({currentSalary:"",expectedSalary:"",proposedSalary:"",joining:"",negotiationStatus:""}),[demoTopic,setDemoTopic]=useState("");
+ const rating=testPercent===""?null:Number(testPercent)<40?1:Number(testPercent)<50?2:Number(testPercent)<65?3:Number(testPercent)<80?4:5;
+ const values=criteria[role].map(k=>k==="Written test score"?rating:scores[k]);const complete=values.every(n=>Number.isInteger(n)&&n>=1&&n<=5);
+ function submit(decision){if(!window.confirm((decision==="advance"?"Accept and advance":"Reject")+" "+candidate.token+"? This queues a candidate email."))return;onAction({action:"evaluate",scores,remarks,decision,testPercent,terms,demoTopic});}
+ return <section className="bg-white border border-slate-200 p-5 rounded-xl space-y-4"><div className="flex justify-between items-center"><h3 className="font-bold text-lg text-[#102B46]">Assessment scorecard</h3><span className="text-lg font-bold text-[#102B46]">{values.reduce((a,b)=>a+(b||0),0)}/50</span></div><p className="text-xs text-slate-500">1 Not met · 2 Below expectation · 3 Meets expectation · 4 Above expectation · 5 Outstanding. Scores support the evaluator's decision; no automatic rejection.</p>
+ {role==="round2"&&<label className="block text-sm font-medium">Written test percentage (0–100)<input type="number" min="0" max="100" value={testPercent} onChange={e=>setTestPercent(e.target.value)} className={field+" mt-1"}/></label>}
+ {criteria[role].map(k=><div className="border-b border-slate-100 pb-3 flex flex-wrap justify-between items-center gap-2" key={k}><span className="text-sm font-medium">{k}</span>{k==="Written test score"?<span className="text-sm text-slate-600">Calculated: {rating??"—"}/5</span>:<div className="flex gap-1">{[1,2,3,4,5].map(n=><button key={n} type="button" aria-label={k+" "+n} onClick={()=>setScores(prev=>({...prev,[k]:n}))} className={"w-9 h-9 rounded-md border text-sm font-semibold "+(scores[k]===n?"bg-[#102B46] border-[#102B46] text-white":"bg-white border-slate-200 hover:bg-slate-100")}>{n}</button>)}</div>}</div>)}
+ {role==="hr"&&<div className="bg-slate-50 p-4 rounded-lg grid sm:grid-cols-2 gap-3"><h4 className="font-bold sm:col-span-2">Confidential salary discussion (INR monthly)</h4>{[["currentSalary","Current salary"],["expectedSalary","Expected salary"],["proposedSalary","Proposed salary"],["joining","Joining availability"]].map(([k,l])=><label key={k} className="text-sm">{l}<input type={k==="joining"?"text":"number"} min={k==="joining"?undefined:0} className={field+" mt-1"} value={terms[k]} onChange={e=>setTerms(p=>({...p,[k]:e.target.value}))}/></label>)}<label className="sm:col-span-2 text-sm">Negotiation status<select className={field+" mt-1"} value={terms.negotiationStatus} onChange={e=>setTerms(p=>({...p,negotiationStatus:e.target.value}))}><option value="">Select</option>{["Aligned","Under discussion","Not aligned","Approval required"].map(x=><option key={x}>{x}</option>)}</select></label><label className="sm:col-span-2 text-sm">Demo topic (required to accept)<textarea className={field+" mt-1"} maxLength={500} value={demoTopic} onChange={e=>setDemoTopic(e.target.value)}/></label><p className="sm:col-span-2 text-xs text-slate-500">Demo date and time will be communicated separately.</p></div>}
+ <label className="block text-sm">Evidence and decision remarks<textarea className={field+" mt-1 min-h-24"} maxLength={2500} value={remarks} onChange={e=>setRemarks(e.target.value)} placeholder="Record job-related evidence and decision rationale."/></label>
+ <div className="flex gap-3"><button disabled={busy||!complete||!remarks.trim()||(role==="hr"&&(!terms.negotiationStatus||!demoTopic.trim()))} onClick={()=>submit("advance")} className="flex-1 bg-emerald-700 text-white rounded-lg py-3 font-semibold disabled:opacity-40">{role==="hr"?"Accept & invite for demo":"Accept / Advance"}</button><button disabled={busy||!complete||!remarks.trim()||(role==="hr"&&!terms.negotiationStatus)} onClick={()=>submit("reject")} className="flex-1 bg-red-50 border border-red-200 text-red-700 rounded-lg py-3 font-semibold disabled:opacity-40">Reject</button></div></section>;
+}
+function Profile({candidate:c,role,onAction,busy,close}){
+ const eligible=c.stage===role&&c.status==="active";
+ return <div className="fixed inset-0 bg-[#081B2D]/70 z-50 p-3 md:p-6 overflow-y-auto"><div className="max-w-6xl mx-auto bg-[#F5F7FA] rounded-xl overflow-hidden"><header className="bg-[#102B46] text-white p-5 flex justify-between gap-3 items-center"><div><p className="text-[#D5B77B] font-semibold tracking-wide">{c.token}</p><h2 className="text-2xl font-bold">{c.fullName}</h2><p className="text-sm text-slate-200">{c.position} · {c.subject||"—"}</p></div><button onClick={close} aria-label="Close"><X/></button></header><div className={"p-4 md:p-6 grid gap-4 "+(eligible&&criteria[role]?"lg:grid-cols-2":"")}><div className="space-y-4"><section className="bg-white rounded-xl border border-slate-200 p-5"><h3 className="font-bold text-[#102B46] mb-4">Candidate profile</h3><div className="grid sm:grid-cols-2 gap-3">{[["Status",status(c)],["Attendance",c.attendance],["Curriculum",c.curriculum],["Email",c.email],["Phone",c.phone],["City",c.city],["Qualification",c.qualification],["Experience",c.experience==null?null:c.experience+" years"],["Organisation",c.currentOrganisation],["Notice period",c.noticePeriod],["Teaching qualification",c.professionalQualification],["Classes / programme",c.gradePreference],["Boards taught",c.boardsTaught],["CTET / TET",c.teachingEligibility],["Certifications",c.certifications],["Languages",c.languages],["Digital tools",c.digitalTools],["Reason for change",c.reasonForChange],["Application source",c.source]].filter(([,v])=>v!=null&&v!=="").map(([l,v])=><div key={l}><p className="text-xs text-slate-500">{l}</p><p className="text-sm font-medium break-words">{v}</p></div>)}</div></section>{c.resumeSummary&&<section className="bg-white rounded-xl border p-5 border-slate-200"><div className="flex items-center justify-between gap-2 mb-3"><h3 className="font-bold">CV highlights</h3><button className={btn} onClick={()=>openResume(c).catch(e=>toast.error(e.message))}><FileText size={16} className="inline mr-1"/>Original CV</button></div><p className="text-xs text-amber-700 mb-2">Extracted text — verify against original CV.</p><pre className="text-sm whitespace-pre-wrap font-sans max-h-80 overflow-auto">{c.resumeSummary}</pre></section>}
+ {role==="testdesk"&&<section className="bg-white rounded-xl border p-5 border-slate-200"><Timer test={c.test}/>{eligible&&<div className="mt-4"><button className={btn} disabled={busy} onClick={()=>onAction({action:c.test?.startedAt?"submitTest":"startTest"})}>{c.test?.startedAt?"Mark paper submitted":"Start 40-minute test"}</button></div>}</section>}
+ {role==="frontdesk"&&eligible&&<button className={btn} disabled={busy} onClick={()=>onAction({action:"checkin"})}>Mark Present</button>}
+ {c.demoTopic&&<section className="bg-emerald-50 rounded-xl p-5"><h3 className="font-bold">Demo topic</h3><p>{c.demoTopic}</p><p className="text-xs">Date and time to be intimated.</p></section>}
+ {!!c.evaluations?.length&&<section className="bg-white border border-slate-200 rounded-xl p-5"><h3 className="font-bold mb-3">Assessment history</h3>{c.evaluations.map(e=><details className="border-t py-3" key={e.id}><summary className="cursor-pointer font-medium">{stages[e.role]||e.role} · {e.total}/{e.maxScore} · {e.decision}</summary><div className="text-sm mt-3 space-y-1">{Object.entries(e.scores||{}).map(([k,v])=><div className="flex justify-between" key={k}><span>{k}</span><span>{v}/5</span></div>)}<p className="mt-2 whitespace-pre-wrap">{e.remarks}</p>{e.terms&&<p className="mt-2">HR terms: {Object.entries(e.terms).map(([k,v])=>k+": "+v).join(" · ")}</p>}</div></details>)}</section>}
+ </div>{eligible&&criteria[role]&&<Assessment key={c.id+"-"+c.version} role={role} candidate={c} onAction={onAction} busy={busy}/>}</div></div></div>;
+}
+export default function Dashboard(){
+ const {session,logout}=useAuth(),role=session.role;
+ const [records,setRecords]=useState([]),[query,setQuery]=useState(""),[tab,setTab]=useState("Queue"),[selected,setSelected]=useState(null),[busy,setBusy]=useState(false),[error,setError]=useState(""),[loaded,setLoaded]=useState(false),[mail,setMail]=useState(null);
+ const cursor=useRef(0),inFlight=useRef(false);
+ async function refresh(full=false){
+  if(inFlight.current)return;inFlight.current=true;
+  try{const data=await request("/api/walkin/candidates?since="+(full?0:cursor.current));cursor.current=data.watermark;setRecords(prev=>{const m=new Map((full?[]:prev).map(x=>[x.id,x]));data.candidates.forEach(x=>m.set(x.id,x));return [...m.values()]});setError("");setLoaded(true);}catch(e){setError(e.message);}finally{inFlight.current=false;}
+ }
+ useEffect(()=>{let live=true;cursor.current=0;refresh(true);const timer=setInterval(()=>{if(live&&document.visibilityState==="visible")refresh()},6000);return()=>{live=false;clearInterval(timer)}},[role]);
+ async function refreshMail(){try{setMail(await request("/api/walkin/mail"))}catch(e){toast.error(e.message)}}
+ useEffect(()=>{if(tab==="Email")refreshMail()},[tab]);
+ async function action(c,body){if(busy)return;setBusy(true);try{const r=await request("/api/walkin/candidates/"+c.id+"/action",{...body,version:c.version});setRecords(p=>p.map(x=>x.id===c.id?r.candidate:x));if(body.action==="evaluate")setSelected(null);toast.success(body.action==="evaluate"?"Decision saved and email queued":"Updated successfully");await refresh()}catch(e){toast.error(e.message)}finally{setBusy(false)}}
+ const isQueue=c=>c.status==="active"&&(role==="admin"||c.stage===(role==="frontdesk"?"reception":role));
+ const visible=useMemo(()=>records.filter(c=>{const term=query.toLowerCase().trim();return [c.token,c.fullName,c.position,c.subject,c.curriculum].some(x=>String(x||"").toLowerCase().includes(term))&&(tab==="Queue"?isQueue(c):tab==="Rejected"?c.status==="rejected":tab==="Present"?c.attendance==="present":true)}).sort((a,b)=>a.token.localeCompare(b.token)),[records,query,tab,role]);
+ const candidate=records.find(c=>c.id===selected);
+ const stats=[["Total candidates",records.length],["Present",records.filter(c=>c.attendance==="present").length],["Awaiting action",records.filter(isQueue).length],["Rejected",records.filter(c=>c.status==="rejected").length]];
+ return <div className="min-h-screen bg-[#F5F7FA]"><header className="bg-[#102B46] text-white px-4 md:px-8 py-4 flex justify-between items-center gap-3"><div className="flex items-center gap-3"><img src={branding.logo} className="bg-white rounded-lg w-14 h-14 object-contain" alt="Kothari logo"/><div><h1 className="font-semibold">Kothari International School</h1><p className="text-xs text-[#D5B77B]">Noida · Recruitment Management System</p></div></div><button className="flex gap-2 items-center text-sm" onClick={logout}><LogOut size={18}/> <span className="hidden sm:inline">Sign out</span></button></header>
+ <main className="max-w-[1500px] mx-auto p-4 md:p-8"><div className="flex flex-wrap justify-between items-end gap-4 mb-6"><div><p className="text-sm text-slate-500">Recruitment dashboard</p><h2 className="text-2xl md:text-3xl font-bold text-[#102B46]">{titles[role]}</h2></div><div className="flex flex-wrap gap-2"><button className="border border-slate-300 bg-white px-4 py-2 rounded-lg flex items-center gap-2 text-sm" onClick={()=>refresh(true)}><RefreshCw size={16}/> Refresh</button>{["admin","frontdesk"].includes(role)&&<button className={btn} onClick={()=>guardExport(records)}><Download size={16} className="inline mr-1"/> Guard token list</button>}{role==="admin"&&<button className={btn} onClick={()=>csvDownload([["Token","Name","Position","Subject","Attendance","Status"],...records.map(c=>[c.token,c.fullName,c.position,c.subject,c.attendance,status(c)])],"KIS_Recruitment_Report.csv")}><Download size={16} className="inline mr-1"/> Report</button>}</div></div>
+ <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-6">{stats.map(([l,v])=><section key={l} className="bg-white border border-slate-200 rounded-xl p-4"><p className="text-xs text-slate-500">{l}</p><p className="font-bold text-3xl text-[#102B46] mt-2">{loaded?v:"—"}</p></section>)}</div>
+ <div className="bg-white rounded-xl border border-slate-200 overflow-hidden"><nav className="flex overflow-auto border-b border-slate-200 gap-1 p-2">{["Queue","All Candidates","Present","Rejected",...(role==="admin"?["Email"]:[])].map(t=><button key={t} onClick={()=>setTab(t)} className={"whitespace-nowrap rounded-lg px-4 py-2 text-sm font-semibold "+(tab===t?"bg-[#102B46] text-white":"text-slate-600 hover:bg-slate-100")}>{t}</button>)}</nav>
+ {tab==="Email"?<div className="p-4"><div className="flex gap-3 flex-wrap items-center mb-4"><h3 className="font-semibold">Email delivery queue</h3><span className="text-xs text-slate-500">{mail?.configured?"Brevo configured":"Brevo not configured; queued emails retained"}</span><button className={btn} onClick={async()=>{try{await request("/api/walkin/mail/retry",{});toast.success("Queue processing requested");setTimeout(refreshMail,1500);}catch(e){toast.error(e.message)}}}>Process pending</button><button className="border rounded-lg px-3 py-2 text-sm" onClick={refreshMail}>Refresh</button></div><div className="overflow-auto"><table className="w-full text-left text-sm"><thead className="bg-slate-50"><tr>{["Token","Recipient","Subject","Status","Action"].map(t=><th className="p-3" key={t}>{t}</th>)}</tr></thead><tbody>{mail?.jobs.map(j=><tr key={j.id} className="border-t"><td className="p-3">{j.token}</td><td className="p-3">{j.to}</td><td className="p-3">{j.subject}</td><td className="p-3">{j.status}<div className="text-xs text-slate-500">{j.lastError}</div></td><td className="p-3">{j.status==="failed"&&<button className={btn} onClick={async()=>{try{await request("/api/walkin/mail/retry",{id:j.id});refreshMail()}catch(e){toast.error(e.message)}}}>Retry</button>}</td></tr>)}</tbody></table></div></div>:<><div className="p-4 flex flex-wrap justify-between items-center gap-3"><div><h3 className="font-semibold text-[#102B46]">{tab==="Queue"?"Awaiting action":tab}</h3><p className="text-xs text-slate-500">{visible.length} candidates · auto-refresh every 6 seconds</p></div><div className="relative w-full sm:w-80"><Search className="absolute top-3 left-3 text-slate-400" size={17}/><input className={field+" pl-10"} placeholder="Search token, name, subject" value={query} onChange={e=>setQuery(e.target.value)}/></div></div>
+ {error&&<p className="bg-red-50 text-red-700 p-3 text-sm">{error}</p>}
+ <div className="overflow-auto"><table className="w-full text-sm text-left whitespace-nowrap"><thead className="bg-slate-50 text-slate-600"><tr>{["Token / Candidate","Position & subject","Attendance","Status","Action"].map(x=><th key={x} className="p-4 font-semibold">{x}</th>)}</tr></thead><tbody>{visible.map(c=><tr key={c.id} className="border-t border-slate-100 hover:bg-slate-50"><td className="p-4"><p className="font-semibold text-[#102B46]">{c.token}</p><p>{c.fullName}</p></td><td className="p-4">{c.position}<p className="text-xs text-slate-500">{c.subject||"—"}</p></td><td className="p-4"><span className={"rounded-full px-3 py-1 text-xs font-semibold "+(c.attendance==="present"?"bg-green-100 text-green-800":"bg-amber-100 text-amber-800")}>{c.attendance==="present"?"Present":"Pending"}</span></td><td className="p-4"><span className={c.status==="rejected"?"text-red-700":c.status==="demo_invited"?"text-green-700":"text-slate-700"}>{status(c)}</span></td><td className="p-4">{role==="frontdesk"&&isQueue(c)?<button disabled={busy} className={btn} onClick={()=>action(c,{action:"checkin"})}>Mark present</button>:<button className="text-[#214D78] font-semibold flex gap-1 items-center" onClick={()=>setSelected(c.id)}>Open <ChevronRight size={16}/></button>}</td></tr>)}</tbody></table>{!visible.length&&<p className="p-12 text-center text-slate-500">{loaded?"No candidates in this view.":"Loading candidates…"}</p>}</div></>}
+ </div><p className="text-center text-xs text-slate-500 mt-10">Powered by Build With Vistar</p></main>{candidate&&<Profile candidate={candidate} role={role} busy={busy} close={()=>setSelected(null)} onAction={body=>action(candidate,body)}/>}</div>;
+}

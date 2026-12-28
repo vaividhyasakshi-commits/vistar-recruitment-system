@@ -12,7 +12,7 @@ export async function submitApplication(form, resume, consent) {
   body.append("resume", resume);
   body.append("consent", String(consent));
 
-  const response = await fetch(`${API_URL}/api/apply`, {
+  const response = await fetch(`${API_URL}/api/walkin/apply`, {
     method: "POST",
     body
   });
@@ -25,3 +25,4 @@ export async function submitApplication(form, resume, consent) {
 
   return data;
 }
+

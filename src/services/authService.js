@@ -8,14 +8,7 @@ import {
 import { auth, db } from "../config/firebase";
 import { doc, getDoc } from "firebase/firestore";
 
-const allowedRoles = [
-  "round1",
-  "round2",
-  "round3",
-  "round4",
-  "round5",
-  "admin"
-];
+import {roles as allowedRoles} from "../config/walkin";
 
 export async function getUserRole(user) {
   const snapshot = await getDoc(doc(db, "users", user.uid));
@@ -66,3 +59,4 @@ export async function loginUser(username, password) {
 export async function logoutUser() {
   await signOut(auth);
 }
+

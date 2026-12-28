@@ -6,14 +6,8 @@ import ProtectedRoute from "./components/ProtectedRoute";
 import Login from "./pages/auth/Login";
 import Dashboard from "./pages/dashboard/Dashboard";
 
-const roles = [
-  "round1",
-  "round2",
-  "round3",
-  "round4",
-  "round5",
-  "admin"
-];
+import {roles} from "./config/walkin";
+import Token from "./pages/public/Token";
 
 export default function App() {
   return (
@@ -25,6 +19,7 @@ export default function App() {
 
           <Route path="/login" element={<Login />} />
           <Route path="/apply" element={<Apply />} />
+          <Route path="/token/:id/:secret" element={<Token />} />
 
           {roles.map(role => (
             <Route
@@ -44,5 +39,6 @@ export default function App() {
     </BrowserRouter>
   );
 }
+
 
 

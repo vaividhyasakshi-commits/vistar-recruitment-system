@@ -23,7 +23,7 @@ export async function openResume(candidate) {
     const token = await user.getIdToken();
 
     const response = await fetch(
-      `${API_URL}/api/candidates/${encodeURIComponent(candidate.id)}/resume`,
+      `${API_URL}/api/walkin/candidates/${encodeURIComponent(candidate.id)}/resume`,
       {
         headers: {
           Authorization: `Bearer ${token}`
@@ -44,4 +44,5 @@ export async function openResume(candidate) {
     toast.error(error.message);
   }
 }
+
 
