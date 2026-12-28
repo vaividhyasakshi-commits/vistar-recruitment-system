@@ -1,4 +1,4 @@
-const {randomUUID}=require("node:crypto");
+const {FieldPath}=require("firebase-admin/firestore");
 const {canSee,project,transition}=require("./walkinWorkflow.cjs");
 const {makeMail,drain,mailStatus}=require("./walkinMail.cjs");
 module.exports=function(app,db,requireAuth){
@@ -35,8 +35,15 @@ module.exports=function(app,db,requireAuth){
  }));
  app.get("/api/walkin/mail",requireAuth,handler(async(req,res)=>{
   if(req.user.role!=="admin")deny("Access denied.",403);
-  const s=await outbox.orderBy("createdAtMs","desc").limit(5000).get();
-  res.json({jobs:s.docs.map(d=>{const {candidateId,event,to,name,token,subject,status,attempts,lastError,createdAtMs}=d.data();return {id:d.id,candidateId,event,to,name,token,subject,status,attempts,lastError,createdAtMs}}),...mailStatus()});
+  let q=outbox.orderBy("createdAtMs","desc").orderBy(FieldPath.documentId(),"desc");
+  if(req.query.cursor){
+   const after=await outbox.doc(String(req.query.cursor)).get();
+   if(!after.exists)deny("Email page cursor expired; refresh.",400);
+   q=q.startAfter(after);
+  }
+  const s=await q.limit(101).get();
+  const docs=s.docs.slice(0,100);
+  res.json({nextCursor:s.size>100?docs.at(-1).id:null,jobs:docs.map(d=>{const {candidateId,event,to,name,token,subject,status,attempts,lastError,createdAtMs}=d.data();return {id:d.id,candidateId,event,to,name,token,subject,status,attempts,lastError,createdAtMs}}),...mailStatus()});
  }));
  app.post("/api/walkin/mail/retry",requireAuth,handler(async(req,res)=>{
   if(req.user.role!=="admin")deny("Access denied.",403);

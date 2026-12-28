@@ -5,7 +5,7 @@ import { GraduationCap, UploadCloud, ArrowRight, FileText } from "lucide-react";
 import { branding } from "../../config/branding";
 import Footer from "../../components/layout/Footer";
 
-const MAX_RESUME_MB=Math.max(1,Math.min(5,Number(import.meta.env.VITE_MAX_RESUME_MB)||2));
+const MAX_RESUME_MB=Number.isFinite(Number(import.meta.env.VITE_MAX_RESUME_MB))&&Number(import.meta.env.VITE_MAX_RESUME_MB)>=0.5?Math.min(1.5,Number(import.meta.env.VITE_MAX_RESUME_MB)):1.5;
 
 const initialForm = {
   fullName: "",

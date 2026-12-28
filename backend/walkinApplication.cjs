@@ -3,13 +3,15 @@ const { rateLimit } = require("express-rate-limit");
 const { randomUUID, createHash } = require("node:crypto");
 const { FieldValue } = require("firebase-admin/firestore");
 const supabase = require("./supabase.cjs");
-const { parseResume } = require("./resumeParser.cjs");
+const {resumeLimitMb,createAdmission,createResumeExtractor}=require("./registrationCapacity.cjs");
+const parseResume=createResumeExtractor();
+const admission=createAdmission(3);
 
 const {initial,tokenNumber}=require("./walkinWorkflow.cjs");
 const {makeMail,drain}=require("./walkinMail.cjs");
 const bucket = process.env.SUPABASE_BUCKET || "resumes";
 
-const maxResumeMb=Math.max(1,Math.min(5,Number(process.env.MAX_RESUME_MB)||2));
+const maxResumeMb=resumeLimitMb(process.env.MAX_RESUME_MB);
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: {
@@ -34,7 +36,19 @@ module.exports = function registerApplicationRoutes(app, db) {
   app.post(
     "/api/walkin/apply",
     applicationLimiter,
-    upload.single("resume"),
+    (req,res,next)=>{
+      const release=admission.acquire();
+      if(!release){res.set("Retry-After","10");return res.status(503).json({error:"Registration is busy. Please wait 10 seconds and submit again."});}
+      req.releaseRegistration=release;
+      const abort=()=>release();
+      req.once("aborted",abort);
+      upload.single("resume")(req,res,error=>{
+        req.removeListener("aborted",abort);
+        if(error){release();return next(error);}
+        if(req.aborted){release();return;}
+        next();
+      });
+    },
     async (req, res) => {
 
       let uploadedPath = null;
@@ -130,6 +144,8 @@ module.exports = function registerApplicationRoutes(app, db) {
 
         const extension = isPDF ? "pdf" : "docx";
 
+        const duplicate=db.collection("walkinDuplicate").doc(createHash("sha256").update(candidate.email+"|"+candidate.position.toLowerCase()+"|"+candidate.subject.toLowerCase()).digest("hex"));
+        if((await duplicate.get()).exists)return res.status(409).json({error:"An application for this position already exists. Please contact HR for your token."});
         const id = randomUUID();
         const resumePath = `${id}/resume.${extension}`;
 
@@ -172,7 +188,6 @@ module.exports = function registerApplicationRoutes(app, db) {
         const mode=process.env.WALKIN_SCREENING_MODE==="before"?"before":"after";
         const ref=db.collection("walkinCandidates").doc(id);
         const counter=db.collection("walkinCounters").doc("sequence");
-        const duplicate=db.collection("walkinDuplicate").doc(createHash("sha256").update(candidate.email+"|"+candidate.position.toLowerCase()+"|"+candidate.subject.toLowerCase()).digest("hex"));
         const record=await db.runTransaction(async tx=>{
           const [seq,dup]=await Promise.all([tx.get(counter),tx.get(duplicate)]);
           if(dup.exists)throw Object.assign(new Error("An application for this position already exists. Please contact HR for your token."),{status:409});
@@ -205,6 +220,8 @@ module.exports = function registerApplicationRoutes(app, db) {
         res.status(error.status||500).json({
           error: error.status?error.message:"Unable to submit application. Please try again."
         });
+      } finally {
+        req.releaseRegistration?.();
       }
     }
   );

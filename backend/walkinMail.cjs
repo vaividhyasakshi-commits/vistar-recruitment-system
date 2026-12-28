@@ -26,7 +26,7 @@ function mailStatus(){
  const testRecipient=String(process.env.MAIL_TEST_RECIPIENT||"").trim().toLowerCase();
  return {configured:ready,enabled,mode:!enabled?"disabled":testRecipient?"test":"live",testRecipient};
 }
-let running=false, pauseUntil=0;
+let running=false, pauseUntil=0, lastRecovery=0;
 function portalOrigin(){
  const u=new URL(process.env.PUBLIC_PORTAL_URL||"");
  if(u.protocol!=="https:"&&!(u.protocol==="http:"&&["localhost","127.0.0.1"].includes(u.hostname)))throw new Error("PUBLIC_PORTAL_URL must be HTTPS or localhost for testing.");
@@ -44,7 +44,19 @@ async function drain(db,max=15){
   const cap=Math.max(1,Math.min(1500,Number(process.env.GMAIL_DAILY_LIMIT)||1500));
   const quota=db.collection("walkinMailQuota").doc("gmailRolling24h");
   const q=db.collection("walkinMail");
-  const queue=await (state.mode==="test"?q.where("to","==",state.testRecipient).limit(100):q.where("status","==","pending").limit(max)).get();
+  // A Render restart may interrupt a claimed message. Never blindly resend it.
+  if(Date.now()-lastRecovery>300000){
+   lastRecovery=Date.now();
+   const claimed=await q.where("status","==","sending").limit(100).get();
+   for(const doc of claimed.docs){
+    if(Number(doc.data().lastAttemptAt||0)>Date.now()-600000)continue;
+    await db.runTransaction(async tx=>{
+     const snap=await tx.get(doc.ref),job=snap.data();
+     if(job?.status==="sending"&&Number(job.lastAttemptAt||0)<=Date.now()-600000)tx.update(doc.ref,{status:"uncertain",lastError:"Processing interrupted. Verify Gmail Sent before any resend."});
+    });
+   }
+  }
+  const queue=await (state.mode==="test"?q.where("to","==",state.testRecipient).where("status","==","pending").limit(max):q.where("status","==","pending").limit(max)).get();
   for(const doc of queue.docs.filter(d=>d.data().status==="pending").slice(0,max)){
    const job=await db.runTransaction(async tx=>{
     const [s,u]=await Promise.all([tx.get(doc.ref),tx.get(quota)]);

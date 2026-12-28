@@ -17,7 +17,8 @@ export async function submitApplication(form, resume, consent) {
     body
   });
 
-  const data = await response.json();
+  const data = await response.json().catch(() => ({}));
+  if ([502,503,504].includes(response.status) && !data.error) throw new Error("The recruitment server is starting or busy. Please wait a minute and try again.");
 
   if (!response.ok) {
     throw new Error(data.error || "Application submission failed.");
