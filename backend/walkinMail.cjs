@@ -17,14 +17,83 @@ function makeMail(c,event,id){
  if(event==="screening_advance"&&c.workflowMode==="before")text+=" You are invited to attend the walk-in interview. Present your confirmed token at the main gate.";
  const base=(process.env.PUBLIC_PORTAL_URL||"").replace(/\/$/,"");
  const link=base&&c.receiptSecret?base+"/token/"+encodeURIComponent(id)+"/"+encodeURIComponent(c.receiptSecret):"";
- return {candidateId:id,event,to:c.email,name:c.fullName,token:c.token,subject,body:"Dear "+c.fullName+",\n\n"+text+"\n\nCandidature number: "+c.token+"\nPosition: "+c.position+(c.subject?" ("+c.subject+")":"")+(event==="hr_advance"?"\nDemo topic: "+c.demoTopic:"")+(link&&["application","screening_advance"].includes(event)?"\nView / download your token: "+link:"")+"\n\nRegards,\nHuman Resources\nKothari International School, Noida",status:"pending",attempts:0,createdAtMs:Date.now()};
+ return {candidateId:id,event,to:c.email,name:c.fullName,token:c.token,subject,body:"Dear "+c.fullName+",\n\n"+text+"\n\nCandidature number: "+c.token+"\nPosition: "+c.position+(c.subject?" ("+c.subject+")":"")+(event==="hr_advance"?"\nDemo topic: "+c.demoTopic:"")+(link&&["application","screening_advance"].includes(event)?"\nView / download your token: "+link:"")+"\n\nRegards,\nHuman Resources\nKothari International School, Noida",smtpEligible:true,status:"pending",attempts:0,createdAtMs:Date.now()};
 }
-const {configured,validEmail,accessToken,sendGmail}=require("./gmailProvider.cjs");
+
+const nodemailer = require("nodemailer");
+
+function validEmail(email) {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(email || ""));
+}
+
+function configured() {
+  return Boolean(
+    validEmail(process.env.SMTP_USER) &&
+    process.env.SMTP_APP_PASSWORD
+  );
+}
+
+function transport() {
+  return nodemailer.createTransport({
+    host: "smtp.gmail.com",
+    port: 465,
+    secure: true,
+    auth: {
+      user: process.env.SMTP_USER,
+      pass: String(process.env.SMTP_APP_PASSWORD || "").replace(/\s/g, "")
+    },
+    connectionTimeout: 15000,
+    greetingTimeout: 15000,
+    socketTimeout: 30000
+  });
+}
+
+async function sendSmtp(job) {
+  if (!validEmail(job.to)) {
+    throw Object.assign(new Error("Invalid candidate email"), {
+      confirmedFailure: true
+    });
+  }
+
+  try {
+    const result = await transport().sendMail({
+      from: {
+        name: "Kothari International School - Recruitment",
+        address: process.env.SMTP_USER
+      },
+      to: job.to,
+      replyTo: "career@kotharischool.edu.in",
+      subject: job.subject,
+      text: String(job.body || "") +
+        "\n\nThis is a system-generated email. Please do not reply to the sending address. For assistance, contact career@kotharischool.edu.in."
+    });
+
+    if (!result.accepted || !result.accepted.length) {
+      throw Object.assign(new Error("Recipient not accepted"), {
+        confirmedFailure: true
+      });
+    }
+
+    console.log("[SMTP] Accepted by Gmail:", job.event, job.token);
+    return result;
+
+  } catch (error) {
+    if (
+      error.code === "EAUTH" ||
+      error.code === "EENVELOPE" ||
+      Number(error.responseCode) >= 400
+    ) {
+      error.confirmedFailure = true;
+    }
+    throw error;
+  }
+}
+
 function mailStatus(){
  const ready=configured();
- const enabled=process.env.MAIL_SEND_ENABLED==="true";
- const testRecipient=String(process.env.MAIL_TEST_RECIPIENT||"").trim().toLowerCase();
- return {configured:ready,enabled,mode:!enabled?"disabled":testRecipient?"test":"live",testRecipient};
+ const enabled=["test","live"].includes(process.env.SMTP_MODE);
+ const testRecipient=process.env.SMTP_MODE==="test"?String(process.env.SMTP_TEST_TO||"").trim().toLowerCase():"";
+ return {configured:ready,enabled,mode:!enabled?"disabled":process.env.SMTP_MODE,testRecipient};
 }
 let running=false, pauseUntil=0, lastRecovery=0;
 function portalOrigin(){
@@ -35,15 +104,14 @@ function portalOrigin(){
 async function drain(db,max=15){
  const state=mailStatus();
  if(running||!state.configured||!state.enabled||Date.now()<pauseUntil)return;
- if(state.testRecipient&&!validEmail(state.testRecipient))return;
+ if(state.mode==="test"&&!validEmail(state.testRecipient))return;
  running=true;
  try{
   // Validate portal URL and OAuth before claiming any messages.
-  const portal=portalOrigin();
-  const token=await accessToken();
-  const cap=Math.max(1,Math.min(1500,Number(process.env.GMAIL_DAILY_LIMIT)||1500));
-  const quota=db.collection("walkinMailQuota").doc("gmailRolling24h");
-  const q=db.collection("walkinMail");
+  let portal="";try{const url=portalOrigin();if(url.startsWith("https://"))portal=url;}catch{}
+  const cap=Math.max(1,Math.min(400,Number(process.env.SMTP_DAILY_LIMIT)||400));
+  const quota=db.collection("walkinMailQuota").doc("smtpRolling24h");
+  const q=db.collection("walkinMail").where("smtpEligible","==",true);
   // A Render restart may interrupt a claimed message. Never blindly resend it.
   if(Date.now()-lastRecovery>300000){
    lastRecovery=Date.now();
@@ -61,7 +129,7 @@ async function drain(db,max=15){
    const job=await db.runTransaction(async tx=>{
     const [s,u]=await Promise.all([tx.get(doc.ref),tx.get(quota)]);
     const v=s.data(),now=Date.now();
-    if(v?.status!=="pending"||(state.mode==="test"&&v.to!==state.testRecipient))return null;
+    if(v?.smtpEligible!==true||v.status!=="pending"||(state.mode==="test"&&v.to!==state.testRecipient))return null;
     const recent=(u.data()?.attemptTimes||[]).filter(t=>Number.isFinite(t)&&t>now-86400000);
     if(recent.length>=cap)return "quota";
     tx.set(quota,{attemptTimes:[...recent,now]});
@@ -75,11 +143,11 @@ async function drain(db,max=15){
     if(["application","screening_advance"].includes(job.event)){
      const c=(await db.collection("walkinCandidates").doc(job.candidateId).get()).data();
      if(!c?.receiptSecret)throw Object.assign(new Error("Candidate token is unavailable."),{confirmedFailure:true});
-     const url=portal+"/token/"+encodeURIComponent(job.candidateId)+"/"+encodeURIComponent(c.receiptSecret);
-     job.body=String(job.body||"").replace(/\nView \/ download your token: [^\r\n]+/g,"")+"\n\nView / download your token: "+url;
+     const url=portal?portal+"/token/"+encodeURIComponent(job.candidateId)+"/"+encodeURIComponent(c.receiptSecret):"";
+     job.body=String(job.body||"").replace(/\nView \/ download your token: [^\r\n]+/g,"")+(url?"\n\nView / download your token: "+url:"");
     }
-    const sent=await sendGmail(job,token);
-    await doc.ref.update({status:"sent",sentAt:Date.now(),providerId:sent.id,provider:"gmail",lastError:""});
+    const sent=await sendSmtp(job);
+    await doc.ref.update({status:"sent",sentAt:Date.now(),providerId:sent.messageId,provider:"smtp",lastError:""});
    }catch(e){
     const status=e.notAttempted?"pending":e.confirmedFailure?"failed":"uncertain";
     await doc.ref.update({status,lastError:String(e.message||"Delivery could not be confirmed").slice(0,250)});

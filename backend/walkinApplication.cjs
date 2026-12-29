@@ -8,7 +8,7 @@ const {resumeFields}=require("./resumeHighlights.cjs");
 const admission=createAdmission(3);
 
 const {initial,tokenNumber}=require("./walkinWorkflow.cjs");
-const {makeMail,drain}=require("./walkinMail.cjs");
+
 const bucket = process.env.SUPABASE_BUCKET || "resumes";
 
 const maxResumeMb=resumeLimitMb(process.env.MAX_RESUME_MB);
@@ -174,7 +174,7 @@ module.exports = function registerApplicationRoutes(app, db) {
         const extracted=resumeFields(parsed);
 
         const receiptSecret=randomUUID()+randomUUID();
-        const mode=process.env.WALKIN_SCREENING_MODE==="before"?"before":"after";
+        const mode="before";
         const ref=db.collection("walkinCandidates").doc(id);
         const counter=db.collection("walkinCounters").doc("sequence");
         const record=await db.runTransaction(async tx=>{
@@ -185,12 +185,12 @@ module.exports = function registerApplicationRoutes(app, db) {
           tx.set(counter,{value:n});
           tx.create(duplicate,{candidateId:id});
           tx.create(ref,data);
-          tx.create(db.collection("walkinMail").doc(id+"-application"),makeMail(data,"application",id));
+          
           return data;
         });
         committed=true;
-        res.status(201).json({success:true,applicationId:id,token:record.token,receiptSecret,confirmed:mode==="after"});
-        void drain(db);
+        res.status(201).json({success:true,applicationId:id,message:"Your application has been submitted. We will get back to you soon."});
+        
 
       } catch (error) {
 

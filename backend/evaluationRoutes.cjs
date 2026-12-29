@@ -1,4 +1,5 @@
 const { FieldValue } = require("firebase-admin/firestore");
+const recruitmentMail = require("./recruitmentMail.cjs");
 
 module.exports = function registerEvaluationRoutes(
   app, db, requireAuth
@@ -150,10 +151,12 @@ module.exports = function registerEvaluationRoutes(
           }
 
           tx.update(ref, update);
+          const emailStatus = recruitmentMail.enqueue(tx, db, ref, candidate, evaluation, update, role);
 
           return {
             status: update.status,
-            currentRound: update.currentRound || role
+            currentRound: update.currentRound || role,
+            emailStatus
           };
         });
 

@@ -1,3 +1,4 @@
+import CandidateStatus from "./pages/public/CandidateStatus";
 import { Toaster } from "react-hot-toast";
 import Apply from "./pages/public/Apply";
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
@@ -19,6 +20,7 @@ export default function App() {
 
           <Route path="/login" element={<Login />} />
           <Route path="/apply" element={<Apply />} />
+          <Route path="/status" element={<CandidateStatus />} />
           <Route path="/token/:id/:secret" element={<Token />} />
 
           {roles.map(role => (

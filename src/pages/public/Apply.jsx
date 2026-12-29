@@ -28,7 +28,7 @@ export default function Apply() {
   const [message, setMessage] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [applicationId, setApplicationId] = useState("");
-  const [receipt,setReceipt]=useState(null);
+  
 
   function update(e) {
     setForm(prev => ({
@@ -77,7 +77,7 @@ export default function Apply() {
       const result = await submitApplication(form, resume, consent);
 
       setApplicationId(result.applicationId);
-      setReceipt(result);
+      
       setForm(initialForm);
       setResume(null);
       setConsent(false);
@@ -166,22 +166,14 @@ export default function Apply() {
               className="mx-auto text-emerald-600" />
 
             <h2 className="text-2xl font-semibold text-[#102B46] mt-6">
-              Application Submitted Successfully!
+              Your application has been submitted.
             </h2>
 
             <p className="text-slate-500 mt-4">
-              Thank you for applying to Kothari International School.
-              Our recruitment team will review your application.
+              We will get back to you soon.
             </p>
 
-            <div className="bg-slate-50 rounded-xl p-5 mt-6">
-              <p className="text-xs text-slate-500">Candidature Token</p>
-              <p className="font-semibold text-[#102B46] mt-2 break-all">
-                {receipt?.token}
-              </p>
-              <p className="text-sm text-slate-500 mt-2">{receipt?.confirmed?"Keep this token for gate and front desk verification.":"Wait for HR confirmation before attending."}</p>
-              <a className="inline-block mt-4 bg-[#102B46] px-5 py-3 rounded-lg text-white font-semibold" href={`/token/${applicationId}/${receipt?.receiptSecret}`}>View and download token PDF</a>
-            </div>
+            
           </div>
         ) : (
         <form onSubmit={handleSubmit}

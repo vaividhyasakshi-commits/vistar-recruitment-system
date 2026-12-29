@@ -97,8 +97,13 @@ app.get("/api/me", requireAuth, (req, res) => {
 });
 
 require("./walkinRoutes.cjs")(app,db,requireAuth);
+require("./walkinMailWorkerRoutes.cjs")(app,db);
+require("./walkinMailProvisioning.cjs")(app,db);
+require("./walkinStatus.cjs").registerStatusRoutes(app,db);
 require("./walkinApplication.cjs")(app,db);
 require("./walkinResume.cjs")(app,db,requireAuth);
+
+// Old evaluation mail worker disabled. Walk-in SMTP queue is active.
 
 const port = process.env.PORT || 5000;
 
@@ -106,6 +111,8 @@ app.listen(port, "0.0.0.0", () => {
   console.log("Vistar Recruitment API running");
   console.log(`http://localhost:${port}`);
 });
+
+
 
 
 

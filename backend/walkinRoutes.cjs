@@ -1,6 +1,27 @@
 const {FieldPath}=require("firebase-admin/firestore");
 const {canSee,project,transition}=require("./walkinWorkflow.cjs");
-const {makeMail,drain,mailStatus}=require("./walkinMail.cjs");
+const {makeMail,mailStatus}=require("./walkinMailQueue.cjs");
+
+function projectList(c, role) {
+  return {
+    id: c.id,
+    token: c.token,
+    fullName: c.fullName,
+    position: c.position,
+    subject: c.subject || "",
+    curriculum: c.curriculum || "",
+    stage: c.stage === "testdesk" ? "round2" : c.stage,
+    status: c.status,
+    attendance: c.attendance,
+    version: c.version,
+    workflowMode: c.workflowMode,
+    updatedAtMs: c.updatedAtMs,
+    screeningDecision:
+      (c.evaluations || []).find(e => e.role === "screening")?.decision || "",
+    ...(role !== "frontdesk" ? {email: c.email || ""} : {})
+  };
+}
+
 module.exports=function(app,db,requireAuth){
  const candidates=db.collection("walkinCandidates");
  const outbox=db.collection("walkinMail");
@@ -9,11 +30,22 @@ module.exports=function(app,db,requireAuth){
  app.get("/api/walkin/candidates",requireAuth,handler(async(req,res)=>{
   const since=Number(req.query.since)||0, watermark=Date.now()-1500;
   const query=since>0?candidates.where("updatedAtMs",">=",since):candidates;
-  const s=await query.get();
-  const records=s.docs.map(d=>({...d.data(),id:d.id})).filter(c=>canSee(c,req.user.role)).map(c=>project(c,req.user.role));
+  const s=await query.select(
+    "token","fullName","position","subject","curriculum",
+    "stage","status","attendance","version","workflowMode",
+    "updatedAtMs","evaluations","email"
+  ).get();
+  const records=s.docs.map(d=>({...d.data(),id:d.id})).filter(c=>canSee(c,req.user.role)).map(c=>projectList(c,req.user.role));
   res.json({candidates:records,watermark});
  }));
- app.get("/api/walkin/token/:id/:secret",handler(async(req,res)=>{
+ app.get("/api/walkin/candidates/:id",requireAuth,handler(async(req,res)=>{
+    const snap=await candidates.doc(req.params.id).get();
+    if(!snap.exists)deny("Candidate not found.",404);
+    const c={...snap.data(),id:snap.id};
+    if(!canSee(c,req.user.role))deny("Access denied.",403);
+    res.json({candidate:project(c,req.user.role)});
+  }));
+  app.get("/api/walkin/token/:id/:secret",handler(async(req,res)=>{
   const d=await candidates.doc(req.params.id).get(),c=d.data();
   if(!c||!c.receiptSecret||c.receiptSecret!==req.params.secret)deny("Token not found.",404);
   const admitted=c.workflowMode!=="before"||c.evaluations?.some(e=>e.role==="screening"&&e.decision==="advance");
@@ -28,10 +60,10 @@ module.exports=function(app,db,requireAuth){
    const last=update.timeline.at(-1);last.actor=req.user.uid;
    if(req.body.action==="evaluate")update.evaluations.at(-1).evaluatedBy=req.user.uid;
    tx.update(ref,update);
-   if(notice)tx.create(outbox.doc(ref.id+"-"+update.version),makeMail({...c,...update},notice,ref.id));
-   return project({...c,...update,id:ref.id},req.user.role);
+   if(["screening_advance","screening_reject"].includes(notice))tx.create(outbox.doc(ref.id+"-"+update.version),makeMail({...c,...update},notice,ref.id));
+   return projectList({...c,...update,id:ref.id},req.user.role);
   });
-  res.json({candidate:result});void drain(db);
+  res.json({candidate:result});
  }));
  app.get("/api/walkin/mail",requireAuth,handler(async(req,res)=>{
   if(req.user.role!=="admin")deny("Access denied.",403);
@@ -58,12 +90,12 @@ module.exports=function(app,db,requireAuth){
   if(req.user.role!=="admin")deny("Access denied.",403);
   if(req.body.id){
    const ref=outbox.doc(String(req.body.id));
-   await db.runTransaction(async tx=>{const d=await tx.get(ref);if(!d.exists||d.data().status!=="failed")deny("Only confirmed failures can be retried.",409);tx.update(ref,{status:"pending"});});
+   await db.runTransaction(async tx=>{const d=await tx.get(ref);if(!d.exists||d.data().deliveryChannel!=="screening-worker-v1"||d.data().status!=="failed")deny("Only confirmed failures can be retried.",409);tx.update(ref,{status:"pending"});});
   }
-  void drain(db);res.json({success:true});
+  res.json({success:true});
  }));
- void drain(db);
+ 
  // Render can sleep; processing resumes on incoming requests and while the instance is awake.
- const interval=setInterval(()=>void drain(db),60000);interval.unref();
+ 
 };
 
