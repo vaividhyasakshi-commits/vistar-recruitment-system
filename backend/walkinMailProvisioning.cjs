@@ -53,51 +53,38 @@ module.exports = function registerMailProvisioning(app,db) {
       const ref = db.collection("walkinMailProvisioning").doc(expected);
       const installationHash = digest(installationId);
 
+      const installationRef = ref
+        .collection("installations")
+        .doc(installationHash);
+
       const allowed = await db.runTransaction(async tx => {
-  const doc = await tx.get(ref);
-  const data = doc.data() || {};
+        const existing = await tx.get(installationRef);
 
-  const installations = Array.isArray(data.installations)
-    ? data.installations
-    : data.installationHash
-      ? [{
-          installationHash:data.installationHash,
-          redeemedAtMs:data.redeemedAtMs
-        }]
-      : [];
+        if(existing.exists){
+          return Date.now() - existing.data().redeemedAtMs < 600000;
+        }
 
-  const existing = installations.find(
-    item => item.installationHash === installationHash
-  );
+        const legacy = (await tx.get(ref)).data() || {};
 
-  if(existing){
-    return Date.now() - existing.redeemedAtMs < 600000;
-  }
+        const previous = Array.isArray(legacy.installations)
+          ? legacy.installations.find(
+              item => item.installationHash === installationHash
+            )
+          : legacy.installationHash === installationHash
+            ? legacy
+            : null;
 
-  const configuredMax = Number(
-    process.env.MAIL_BOOTSTRAP_MAX_INSTALLS || 5
-  );
+        if(previous){
+          return Date.now() - previous.redeemedAtMs < 600000;
+        }
 
-  const max = Number.isSafeInteger(configuredMax)
-    ? Math.min(10,Math.max(1,configuredMax))
-    : 5;
+        tx.create(installationRef,{
+          installationHash,
+          redeemedAtMs:Date.now()
+        });
 
-  if(installations.length >= max){
-    return false;
-  }
-
-  tx.set(ref,{
-    installations:[
-      ...installations,
-      {
-        installationHash,
-        redeemedAtMs:Date.now()
-      }
-    ]
-  },{merge:true});
-
-  return true;
-});
+        return true;
+      });
 
 if(!allowed){
         return res.status(409).json({error:"Activation already used"});
@@ -114,4 +101,5 @@ if(!allowed){
     }
   });
 };
+
 
