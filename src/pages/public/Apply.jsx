@@ -187,7 +187,13 @@ export default function Apply({onsite=false}) {
             <p className="text-slate-500 mt-4">
               {onsite?"Your entry pass is ready. Please save it and report to the reception.":"We will get back to you soon."}
             </p>
-            {pass&&<div className="mt-6 space-y-4">
+            {!onsite&&(
+  <div className="mt-6 rounded-xl bg-red-50 border border-red-200 p-4 text-red-700 font-bold text-sm md:text-base">
+    <p>Please check your email inbox regularly for updates regarding your application.</p>
+    <p className="mt-2">Kindly ensure that you also check your Spam folder for any communication from the Recruitment Department.</p>
+  </div>
+)}
+{pass&&<div className="mt-6 space-y-4">
               <div className="bg-[#102B46] text-white rounded-xl p-6">
                 <p className="text-sm">CANDIDATE TOKEN</p>
                 <p className="text-4xl font-bold">{pass.token}</p>
@@ -329,6 +335,8 @@ export default function Apply({onsite=false}) {
     </div>
   );
 }
+
+
 
 
 
