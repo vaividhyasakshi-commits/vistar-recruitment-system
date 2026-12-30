@@ -15,6 +15,7 @@ function projectList(c, role) {
     attendance: c.attendance,
     version: c.version,
     workflowMode: c.workflowMode,
+    registrationType:c.registrationType||"online",
     updatedAtMs: c.updatedAtMs,
     screeningDecision:
       (c.evaluations || []).find(e => e.role === "screening")?.decision || "",
@@ -33,7 +34,7 @@ module.exports=function(app,db,requireAuth){
   const s=await query.select(
     "token","fullName","position","subject","curriculum",
     "stage","status","attendance","version","workflowMode",
-    "updatedAtMs","evaluations","email"
+    "updatedAtMs","evaluations","email","registrationType"
   ).get();
   const records=s.docs.map(d=>({...d.data(),id:d.id})).filter(c=>canSee(c,req.user.role)).map(c=>projectList(c,req.user.role));
   res.json({candidates:records,watermark});
@@ -48,7 +49,7 @@ module.exports=function(app,db,requireAuth){
   app.get("/api/walkin/token/:id/:secret",handler(async(req,res)=>{
   const d=await candidates.doc(req.params.id).get(),c=d.data();
   if(!c||!c.receiptSecret||c.receiptSecret!==req.params.secret)deny("Token not found.",404);
-  const admitted=c.workflowMode!=="before"||c.evaluations?.some(e=>e.role==="screening"&&e.decision==="advance");
+  const admitted=c.registrationType==="walkin"||c.workflowMode!=="before"||c.evaluations?.some(e=>e.role==="screening"&&e.decision==="advance");
   res.json({token:c.token,fullName:c.fullName,position:c.position,subject:c.subject,confirmed:!!admitted&&c.status!=="rejected",status:c.status,eventDate:process.env.WALKIN_DATE||"",reportingTime:process.env.WALKIN_TIME||""});
  }));
  app.post("/api/walkin/candidates/:id/action",requireAuth,handler(async(req,res)=>{

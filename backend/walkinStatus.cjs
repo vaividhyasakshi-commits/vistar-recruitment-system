@@ -1,6 +1,7 @@
 
 const { createHash, timingSafeEqual } = require("node:crypto");
 const { rateLimit } = require("express-rate-limit");
+const {createPass}=require("./walkinPass.cjs");
 
 function accessCode(candidate) {
   if (!candidate.receiptSecret) return "";
@@ -26,7 +27,9 @@ function publicStatus(c) {
 
   const steps = [
     { label: "Application submitted", status: "completed" },
-    { label: "HR screening", status: "completed" },
+    ...(c.registrationType==="walkin"
+      ?[]
+      :[{label:"HR screening",status:"completed"}]),
     {
       label: "Reception attendance",
       status: c.attendance === "present" ? "completed" : "pending"
@@ -54,7 +57,9 @@ function publicStatus(c) {
     hr: process.env.WALKIN_ROOM_HR || "HR assessment desk"
   };
 
-  let headline = "Selected for Walk-in Interview";
+  let headline = c.registrationType==="walkin"
+    ?"On-Spot Registration Confirmed"
+    :"Selected for Walk-in Interview";
   let message = "Please attend the walk-in interview on 6 January 2027 with your entry pass.";
   let tone = "success";
 
@@ -95,6 +100,53 @@ function publicStatus(c) {
 }
 
 function registerStatusRoutes(app, db) {
+  const passLimiter=rateLimit({
+    windowMs:60000,
+    limit:100,
+    standardHeaders:true,
+    legacyHeaders:false
+  });
+
+  app.post("/api/walkin/pass",passLimiter,async(req,res)=>{
+    res.set("Cache-Control","no-store");
+
+    const token=String(req.body?.token||"").trim().toUpperCase();
+    const code=String(req.body?.code||"").trim().toUpperCase();
+
+    if(!/^AAA[0-9]{5}$/.test(token)||!/^[A-F0-9]{12}$/.test(code)){
+      return res.status(400).json({error:"Invalid pass credentials."});
+    }
+
+    try{
+      const snap=await db.collection("walkinCandidates")
+        .where("token","==",token).limit(2).get();
+
+      if(snap.size!==1){
+        return res.status(404).json({error:"Pass unavailable."});
+      }
+
+      const c=snap.docs[0].data();
+
+      const approved=c.registrationType==="walkin"||
+        (c.evaluations||[]).some(
+          e=>e.role==="screening"&&e.decision==="advance"
+        );
+
+      if(!approved||c.status==="rejected"||!equal(accessCode(c),code)){
+        return res.status(404).json({error:"Pass unavailable."});
+      }
+
+      const pdf=await createPass({...c,accessCode:code});
+
+      res.set("Content-Type","application/pdf");
+      res.set("Content-Disposition",'attachment; filename="KIS_Interview_Pass_'+token+'.pdf"');
+
+      return res.send(pdf);
+    }catch(error){
+      console.error("Pass generation failed:",error.name);
+      return res.status(503).json({error:"Unable to download pass. Please try again."});
+    }
+  });
   let cache = new Map();
   let lastSync = 0;
   let lastFullSync = 0;
@@ -129,6 +181,7 @@ function registerStatusRoutes(app, db) {
         "status",
         "evaluations",
         "receiptSecret",
+        "registrationType",
         "updatedAtMs"
       ).get();
 
@@ -139,7 +192,7 @@ function registerStatusRoutes(app, db) {
 
         if (!c.token) continue;
 
-        const approved = (c.evaluations || []).some(
+        const approved = c.registrationType==="walkin" || (c.evaluations || []).some(
           e => e.role === "screening" && e.decision === "advance"
         );
 

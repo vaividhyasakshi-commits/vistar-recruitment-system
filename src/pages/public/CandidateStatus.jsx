@@ -1,5 +1,6 @@
 
 import {useState,useEffect,useRef} from "react";
+import {downloadGatePass} from "../../services/applicationService";
 import {branding} from "../../config/branding";
 
 const API=import.meta.env.VITE_API_URL || "http://localhost:5000";
@@ -111,7 +112,7 @@ export default function CandidateStatus(){
         className="bg-white border border-slate-200 rounded-xl p-6 space-y-5">
         <h2 className="text-2xl font-bold text-[#102B46]">Track your application</h2>
         <p className="text-sm text-slate-600">
-          Enter the token number and private access code from your invitation email.
+          Enter the token number and private access code from your invitation email or walk-in entry pass.
         </p>
 
         <label className="block text-sm font-medium">
@@ -191,6 +192,12 @@ export default function CandidateStatus(){
         </section>
       </div>}
 
+      {session&&data&&data.tone!=="rejected"&&
+        <button className="w-full border border-[#102B46] rounded-lg py-3 mt-4"
+          onClick={()=>downloadGatePass(session.token,session.code)
+            .catch(e=>setError(e.message))}>
+          Download Interview Entry Pass
+        </button>}
       {session&&<div className="flex gap-3 mt-4">
         <button disabled={loading} onClick={()=>refreshRef.current?.()}
           className="flex-1 bg-[#102B46] text-white py-3 rounded-lg disabled:opacity-50">

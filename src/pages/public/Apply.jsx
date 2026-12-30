@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { submitApplication } from "../../services/applicationService";
+import { submitApplication, downloadGatePass } from "../../services/applicationService";
 import { CheckCircle2 } from "lucide-react";
 import { GraduationCap, UploadCloud, ArrowRight, FileText } from "lucide-react";
 import { branding } from "../../config/branding";
@@ -21,7 +21,18 @@ const initialForm = {
   curriculum:"", professionalQualification:"", gradePreference:"", boardsTaught:"", source:"", teachingEligibility:"", certifications:"", languages:"", digitalTools:"", reasonForChange:""
 };
 
-export default function Apply() {
+export default function Apply({onsite=false}) {
+  const [pass,setPass]=useState(null);
+
+  async function getPass(p=pass){
+    if(!p)return;
+    try{
+      await downloadGatePass(p.token,p.accessCode);
+      setMessage("");
+    }catch(error){
+      setMessage(error.message);
+    }
+  }
   const [form, setForm] = useState(initialForm);
   const [resume, setResume] = useState(null);
   const [consent, setConsent] = useState(false);
@@ -74,9 +85,13 @@ export default function Apply() {
     setMessage("");
 
     try {
-      const result = await submitApplication(form, resume, consent);
+      const result = await submitApplication(form, resume, consent, onsite);
 
       setApplicationId(result.applicationId);
+      if(result.pass){
+        setPass(result.pass);
+        await getPass(result.pass);
+      }
       
       setForm(initialForm);
       setResume(null);
@@ -146,7 +161,7 @@ export default function Apply() {
           </div>
 
           <h2 className="text-3xl md:text-5xl font-semibold mt-5">
-            Build Your Future With Us.
+            {onsite?"On-Spot Walk-in Registration":"Build Your Future With Us."}
           </h2>
 
           <p className="text-white/70 mt-4 max-w-2xl leading-relaxed">
@@ -170,10 +185,26 @@ export default function Apply() {
             </h2>
 
             <p className="text-slate-500 mt-4">
-              We will get back to you soon.
+              {onsite?"Your entry pass is ready. Please save it and report to the reception.":"We will get back to you soon."}
             </p>
-
-            
+            {pass&&<div className="mt-6 space-y-4">
+              <div className="bg-[#102B46] text-white rounded-xl p-6">
+                <p className="text-sm">CANDIDATE TOKEN</p>
+                <p className="text-4xl font-bold">{pass.token}</p>
+                <p className="mt-4">Private Access Code: {pass.accessCode}</p>
+              </div>
+              <p className="text-sm text-slate-600">
+                Save your token, private access code and entry pass.
+              </p>
+              <button className="bg-[#102B46] text-white px-6 py-3 rounded-lg"
+                onClick={()=>getPass()}>
+                Download Gate Pass
+              </button>
+              <a href="/status" className="block text-blue-800 underline">
+                Track Interview Status
+              </a>
+              {message&&<p className="text-red-700">{message}</p>}
+            </div>}
           </div>
         ) : (
         <form onSubmit={handleSubmit}
@@ -181,7 +212,7 @@ export default function Apply() {
             rounded-2xl shadow-sm p-6 md:p-10">
 
           <h2 className="text-2xl font-semibold text-[#102B46]">
-            Employment Application
+            {onsite?"Walk-in Registration Form":"Employment Application"}
           </h2>
 
           <p className="text-slate-500 mt-2 text-sm">

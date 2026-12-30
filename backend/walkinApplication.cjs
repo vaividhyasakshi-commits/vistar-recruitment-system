@@ -6,6 +6,40 @@ const supabase = require("./supabase.cjs");
 const {resumeLimitMb,createAdmission,extractResume}=require("./registrationCapacity.cjs");
 const {resumeFields}=require("./resumeHighlights.cjs");
 const admission=createAdmission(3);
+const {accessCode}=require("./walkinStatus.cjs");
+const {timingSafeEqual}=require("node:crypto");
+
+const onlineClose=Date.parse("2027-01-06T00:00:00+05:30");
+const onsiteClose=Date.parse("2027-01-06T14:00:00+05:30");
+
+function registrationWindow(req,res,next){
+  const onsite=req.path==="/api/walkin/onsite";
+  const now=Date.now();
+
+  const expected=Buffer.from(process.env.WALKIN_TEST_KEY||"");
+  const received=Buffer.from(String(req.get("X-Walkin-Test-Key")||""));
+
+  const testAllowed=onsite&&now<onlineClose&&
+    expected.length>=32&&
+    expected.length===received.length&&
+    timingSafeEqual(expected,received);
+
+  if(onsite&&!testAllowed&&(now<onlineClose||now>=onsiteClose)){
+    return res.status(403).json({
+      error:"On-spot registration is available on 6 January 2027 until 2 PM."
+    });
+  }
+
+  if(!onsite&&now>=onlineClose){
+    return res.status(403).json({
+      error:"Online registration is closed. Please contact the recruitment desk."
+    });
+  }
+
+  req.onsiteRegistration=onsite;
+  req.onsiteTest=testAllowed;
+  next();
+}
 
 const {initial,tokenNumber}=require("./walkinWorkflow.cjs");
 
@@ -25,7 +59,7 @@ const upload = multer({
 
 const applicationLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  limit: 30,
+  limit: req => req.path==="/api/walkin/onsite" ? 180 : 30,
   message: {
     error: "Too many applications. Please try again later."
   }
@@ -34,7 +68,8 @@ const applicationLimiter = rateLimit({
 module.exports = function registerApplicationRoutes(app, db) {
 
   app.post(
-    "/api/walkin/apply",
+    ["/api/walkin/apply","/api/walkin/onsite"],
+    registrationWindow,
     applicationLimiter,
     (req,res,next)=>{
       const release=admission.acquire();
@@ -181,7 +216,11 @@ module.exports = function registerApplicationRoutes(app, db) {
           const [seq,dup]=await Promise.all([tx.get(counter),tx.get(duplicate)]);
           if(dup.exists)throw Object.assign(new Error("An application for this position already exists. Please contact HR for your token."),{status:409});
           const n=(seq.data()?.value||0)+1, token=tokenNumber(n);
-          const data={...candidate,...initial(mode),token,receiptSecret,resumePath,resumeFileName:file.originalname.slice(0,200),resumeMimeType:mimeType,resumeSize:file.size,...extracted,consent:true,createdAt:FieldValue.serverTimestamp(),updatedAtMs:Date.now()};
+          const data={...candidate,...initial(mode),
+            registrationType:req.onsiteRegistration?"walkin":"online",
+            ...(req.onsiteRegistration?{stage:"reception"}:{}),
+            ...(req.onsiteTest?{onsiteTest:true}:{}),
+            token,receiptSecret,resumePath,resumeFileName:file.originalname.slice(0,200),resumeMimeType:mimeType,resumeSize:file.size,...extracted,consent:true,createdAt:FieldValue.serverTimestamp(),updatedAtMs:Date.now()};
           tx.set(counter,{value:n});
           tx.create(duplicate,{candidateId:id});
           tx.create(ref,data);
@@ -189,7 +228,20 @@ module.exports = function registerApplicationRoutes(app, db) {
           return data;
         });
         committed=true;
-        res.status(201).json({success:true,applicationId:id,message:"Your application has been submitted. We will get back to you soon."});
+        res.set("Cache-Control","no-store");
+        res.status(201).json({
+          success:true,
+          applicationId:id,
+          ...(req.onsiteRegistration?{
+            pass:{
+              token:record.token,
+              accessCode:accessCode(record)
+            }
+          }:{}),
+          message:req.onsiteRegistration
+            ?"Registration successful. Download your entry pass."
+            :"Your application has been submitted. We will get back to you soon."
+        });
         
 
       } catch (error) {

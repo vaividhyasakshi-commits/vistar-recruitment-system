@@ -20,6 +20,7 @@ export default function App() {
 
           <Route path="/login" element={<Login />} />
           <Route path="/apply" element={<Apply />} />
+          <Route path="/walkin" element={<Apply onsite={true} />} />
           <Route path="/status" element={<CandidateStatus />} />
           <Route path="/token/:id/:secret" element={<Token />} />
 
