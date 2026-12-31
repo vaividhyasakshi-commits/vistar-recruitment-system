@@ -1,6 +1,5 @@
 
 import {useState,useEffect,useRef} from "react";
-import {downloadGatePass} from "../../services/applicationService";
 import {branding} from "../../config/branding";
 
 const API=import.meta.env.VITE_API_URL || "http://localhost:5000";
@@ -192,13 +191,14 @@ export default function CandidateStatus(){
         </section>
       </div>}
 
-      {session&&data&&data.tone!=="rejected"&&
-        <button className="w-full border border-[#102B46] rounded-lg py-3 mt-4"
-          onClick={()=>downloadGatePass(session.token,session.code)
-            .catch(e=>setError(e.message))}>
-          Download Interview Entry Pass
-        </button>}
-      {session&&<div className="flex gap-3 mt-4">
+      
+      {data?.tone==="rejected"&&(
+    <div className="mt-5 bg-red-50 border border-red-200 rounded-xl p-4 text-center text-red-700 font-bold">
+      Kindly submit your folder at the Front Desk.
+    </div>
+  )}
+
+  {session&&<div className="flex gap-3 mt-4">
         <button disabled={loading} onClick={()=>refreshRef.current?.()}
           className="flex-1 bg-[#102B46] text-white py-3 rounded-lg disabled:opacity-50">
           {loading?"Updating...":"Refresh status"}

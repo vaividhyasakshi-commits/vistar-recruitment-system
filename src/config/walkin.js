@@ -25,7 +25,7 @@ export const criteria = {
     "Technology and real-life links"
   ],
   "hr": [
-    "Reference check",
+    "Are you ready for IMI?",
     "Career stability and intent",
     "Salary expectation fit",
     "Joining availability",

@@ -6,7 +6,7 @@ const criteria = {
  screening:[],
  round1:["Spoken fluency","Clarity and structure of ideas","Listening and responding","Professional preparedness","Composure and communication","Motivation to teach","School readiness","Attitude towards children","Teamwork and feedback","Judgement in difficult situations"],
  round2:["Subject content knowledge","Written test score","Concept explanation","Curriculum and board awareness","Lesson planning","Teaching methods","Classroom management","Assessment and feedback","Inclusion of different learners","Technology and real-life links"],
- hr:["Reference check","Career stability and intent","Salary expectation fit","Joining availability","Commute feasibility","Acceptance of HR policy","Child safeguarding awareness","Integrity and consistency","Fit with school values","Engaging diverse families"]
+ hr:["Are you ready for IMI?","Career stability and intent","Salary expectation fit","Joining availability","Commute feasibility","Acceptance of HR policy","Child safeguarding awareness","Integrity and consistency","Fit with school values","Engaging diverse families"]
 };
 function fail(msg,status=400){throw Object.assign(new Error(msg),{status});}
 function tokenNumber(n){if(!Number.isSafeInteger(n)||n<1||n>99999)fail("Token sequence exhausted.",409);return "AAA"+String(n).padStart(5,"0");}

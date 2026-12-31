@@ -65,7 +65,7 @@ function publicStatus(c) {
 
   if (c.status === "rejected") {
     headline = "Application Status: Not Selected";
-    message = "Thank you for your time and interest in Kothari International School. We are unable to proceed with your candidature.";
+    message = "Thank you for your time and interest in Kothari International School, Noida. We are unable to proceed with your candidature. You may leave for the day.";
     tone = "rejected";
   } else if (c.status === "demo_invited") {
     headline = "Selected for Classroom Demo";
