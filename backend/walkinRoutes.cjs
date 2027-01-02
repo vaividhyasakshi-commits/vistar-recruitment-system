@@ -17,6 +17,8 @@ function projectList(c, role) {
     workflowMode: c.workflowMode,
     registrationType:c.registrationType||"online",
     updatedAtMs: c.updatedAtMs,
+    roundDecision:
+      (c.evaluations || []).findLast(e => e.role === role)?.decision || "",
     screeningDecision:
       (c.evaluations || []).find(e => e.role === "screening")?.decision || "",
     ...(role !== "frontdesk" ? {email: c.email || ""} : {})
@@ -99,4 +101,5 @@ module.exports=function(app,db,requireAuth){
  // Render can sleep; processing resumes on incoming requests and while the instance is awake.
  
 };
+
 

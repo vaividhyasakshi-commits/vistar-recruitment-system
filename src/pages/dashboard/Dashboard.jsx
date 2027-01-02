@@ -97,6 +97,275 @@ function Profile({candidate:c,role,onAction,busy,close,onExtracted}){
  {!screening&&!!c.evaluations?.length&&<section className="bg-white border border-slate-200 rounded-xl p-5"><h3 className="font-bold mb-3">Assessment history</h3>{c.evaluations.map(e=><details className="border-t py-3" key={e.id}><summary className="cursor-pointer font-medium">{stages[e.role]||e.role}{Number(e.maxScore)>0?" · "+e.total+"/"+e.maxScore:""} · {e.decision==="advance"?"Accepted":"Rejected"}</summary><div className="text-sm mt-3 space-y-1">{Object.entries(e.scores||{}).map(([k,v])=><div className="flex justify-between" key={k}><span>{k}</span><span>{v}/5</span></div>)}{e.role==="round2"&&Number.isFinite(e.testPercent)&&<p className="mt-2 font-semibold">Written test: {e.testMarks!=null&&e.testMaxMarks!=null?e.testMarks+"/"+e.testMaxMarks+" · ":""}{Number(e.testPercent.toFixed(2))}%</p>}<p className="mt-2 whitespace-pre-wrap">{e.remarks}</p>{e.terms&&<p className="mt-2">HR terms: {Object.entries(e.terms).map(([k,v])=>k+": "+v).join(" · ")}</p>}</div></details>)}</section>}
  </div>{eligible&&!screening&&criteria[role]&&<Assessment key={c.id+"-"+c.version} role={role} onAction={onAction} busy={busy}/>}</div></div></div>;
 }
+function postWiseKey(value){
+ return String(value||"").trim().replace(/\s+/g," ").toLowerCase();
+}
+
+function postWiseSubject(c){
+ const subject=String(c.subject||"").trim();
+
+ if(/^(math|maths|mathematics)$/i.test(subject))
+  return "Mathematics";
+
+ if(!subject && /\b(math|maths|mathematics)\b/i.test(c.position||""))
+  return "Mathematics";
+
+ return subject||"Not specified";
+}
+
+function postWiseOptions(items,getLabel){
+ const groups=new Map();
+
+ for(const c of items){
+  const label=getLabel(c);
+  const key=postWiseKey(label);
+
+  if(!groups.has(key)){
+   groups.set(key,{key,label,count:0});
+  }
+
+  groups.get(key).count++;
+ }
+
+ return [...groups.values()].sort(
+  (a,b)=>a.label.localeCompare(b.label)
+ );
+}
+
+function PostWiseCandidates({records,loaded}){
+ const [post,setPost]=useState("");
+ const [subject,setSubject]=useState("");
+ const [scope,setScope]=useState("all");
+ const [exporting,setExporting]=useState(false);
+
+ const postName=c=>String(c.position||"").trim()||"Not specified";
+
+ const inScope=c=>
+  scope==="all"||c.screeningDecision==="advance";
+
+ const matchesPost=c=>
+  !post||postWiseKey(postName(c))===post;
+
+ const scoped=records.filter(inScope);
+
+ const posts=postWiseOptions(scoped,postName);
+
+ const subjects=postWiseOptions(
+  scoped.filter(matchesPost),
+  postWiseSubject
+ );
+
+ function filterCandidates(items){
+  return items.filter(c=>
+   inScope(c)&&
+   matchesPost(c)&&
+   (!subject||postWiseKey(postWiseSubject(c))===subject)
+  ).sort((a,b)=>
+   String(a.token||"").localeCompare(
+    String(b.token||""),"en",{numeric:true}
+   )
+  );
+ }
+
+ const filtered=filterCandidates(records);
+
+ async function exportReport(){
+  if(exporting)return;
+  setExporting(true);
+
+  try{
+   const data=await request("/api/walkin/candidates?since=0");
+
+   if(!Array.isArray(data.candidates)){
+    throw new Error("Unable to load candidate records.");
+   }
+
+   const latest=filterCandidates(data.candidates);
+
+   if(!latest.length){
+    toast.error("No matching candidates found.");
+    return;
+   }
+
+   const parts=Object.fromEntries(
+    new Intl.DateTimeFormat("en-GB",{
+     timeZone:"Asia/Kolkata",
+     year:"numeric",
+     month:"2-digit",
+     day:"2-digit",
+     hour:"2-digit",
+     minute:"2-digit",
+     second:"2-digit",
+     hourCycle:"h23"
+    }).formatToParts(new Date()).map(p=>[p.type,p.value])
+   );
+
+   const {year,month,day,hour,minute,second}=parts;
+
+   const stamp=`${day}/${month}/${year} ${hour}:${minute}:${second} IST`;
+
+   const fileStamp=`${year}-${month}-${day}_${hour}-${minute}-${second}_IST`;
+
+   const selectedPost=posts.find(p=>p.key===post)?.label;
+   const selectedSubject=subjects.find(s=>s.key===subject)?.label;
+
+   const reportName=(
+    [selectedPost,selectedSubject,scope==="approved"?"Screening-Approved":""]
+    .filter(Boolean).join("_")||"All-Candidates"
+   ).replace(/[^a-zA-Z0-9_-]+/g,"-").slice(0,100);
+
+   downloadXlsx([
+    [
+     "S.No.",
+     "Token Number",
+     "Candidate Name",
+     "Post Applied For",
+     "Subject",
+     "Exported At (IST)",
+     "Current Status"
+    ],
+    ...latest.map((c,i)=>[
+     i+1,
+     c.token,
+     c.fullName,
+     postName(c),
+     postWiseSubject(c),
+     stamp,
+     status(c)
+    ])
+   ],`KIS_${reportName}_${fileStamp}.xlsx`);
+
+   toast.success(`${latest.length} candidates exported successfully.`);
+
+  }catch(e){
+   toast.error(e.message||"Export failed.");
+  }finally{
+   setExporting(false);
+  }
+ }
+
+ return <div className="p-4 md:p-6">
+
+  <div className="flex flex-wrap justify-between items-center gap-4 mb-6">
+   <div>
+    <h3 className="text-xl font-bold text-[#102B46]">
+     Post-wise Candidates
+    </h3>
+    <p className="text-sm text-slate-500 mt-1">
+     Cumulative candidate lists, ordered by token number.
+    </p>
+   </div>
+
+   <button
+    className={btn}
+    disabled={!loaded||exporting||!filtered.length}
+    onClick={exportReport}>
+    <Download size={16} className="inline mr-2"/>
+    {exporting?"Preparing latest report...":"Download Candidate List"}
+   </button>
+  </div>
+
+  <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-6">
+   {[
+    ["Total Applications",records.length],
+    ["Matching Candidates",filtered.length],
+    ["Screening Approved",filtered.filter(c=>c.screeningDecision==="advance").length],
+    ["Present",filtered.filter(c=>c.attendance==="present").length]
+   ].map(([label,count])=>
+    <div key={label} className="border rounded-xl bg-slate-50 p-4">
+     <p className="text-sm text-slate-500">{label}</p>
+     <p className="text-3xl font-bold text-[#102B46] mt-2">
+      {loaded?count:"--"}
+     </p>
+    </div>
+   )}
+  </div>
+
+  <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
+
+   <label className="text-sm font-semibold text-[#102B46]">
+    Post Applied For
+    <select className={field+" mt-2"} value={post}
+     onChange={e=>{
+      setPost(e.target.value);
+      setSubject("");
+     }}>
+     <option value="">All Posts ({scoped.length})</option>
+     {posts.map(p=>
+      <option key={p.key} value={p.key}>
+       {p.label} ({p.count})
+      </option>
+     )}
+    </select>
+   </label>
+
+   <label className="text-sm font-semibold text-[#102B46]">
+    Subject
+    <select className={field+" mt-2"} value={subject}
+     onChange={e=>setSubject(e.target.value)}>
+     <option value="">All Subjects</option>
+     {subjects.map(s=>
+      <option key={s.key} value={s.key}>
+       {s.label} ({s.count})
+      </option>
+     )}
+    </select>
+   </label>
+
+   <label className="text-sm font-semibold text-[#102B46]">
+    Application Category
+    <select className={field+" mt-2"} value={scope}
+     onChange={e=>{
+      setScope(e.target.value);
+      setPost("");
+      setSubject("");
+     }}>
+     <option value="all">All Applications</option>
+     <option value="approved">Screening Approved Only</option>
+    </select>
+   </label>
+
+  </div>
+
+  <div className="border rounded-xl overflow-x-auto">
+   <table className="w-full text-sm text-left">
+    <thead className="bg-[#102B46] text-white">
+     <tr>
+      {["S.No.","Token Number","Candidate Name","Post","Subject","Status"].map(h=>
+       <th key={h} className="p-4 whitespace-nowrap">{h}</th>
+      )}
+     </tr>
+    </thead>
+    <tbody>
+     {filtered.map((c,i)=>
+      <tr key={c.id} className="border-b hover:bg-slate-50">
+       <td className="p-4">{i+1}</td>
+       <td className="p-4 font-semibold">{c.token}</td>
+       <td className="p-4">{c.fullName}</td>
+       <td className="p-4">{postName(c)}</td>
+       <td className="p-4">{postWiseSubject(c)}</td>
+       <td className="p-4">{status(c)}</td>
+      </tr>
+     )}
+     {!filtered.length&&
+      <tr>
+       <td colSpan={6} className="p-8 text-center text-slate-500">
+        {loaded?"No matching candidates found.":"Loading candidates..."}
+       </td>
+      </tr>
+     }
+    </tbody>
+   </table>
+  </div>
+
+  <p className="text-xs text-slate-500 mt-4">
+   Showing {filtered.length} candidates. New registrations appear below earlier tokens.
+   Reports include the export date and time in IST.
+  </p>
+
+ </div>;
+}
+
 export default function Dashboard(){
  const {session,logout}=useAuth(),role=session.role;
  const [records,setRecords]=useState([]),[query,setQuery]=useState(""),[tab,setTab]=useState("Queue"),[selected,setSelected]=useState(null),[busy,setBusy]=useState(false),[error,setError]=useState(""),[loaded,setLoaded]=useState(false),[mail,setMail]=useState(null);
@@ -128,7 +397,7 @@ export default function Dashboard(){
  const isQueue=c=>c.status==="active"&&(role==="admin"||c.stage===(role==="frontdesk"?"reception":role));
  const visible=useMemo(()=>records.filter(c=>{const term=query.toLowerCase().trim();
  if(tab==="Online"&&c.registrationType==="walkin")return false;
- if(tab==="Walk-in"&&c.registrationType!=="walkin")return false;if(role==="screening"&&subjectFilter&&String(c.subject||"").trim()!==subjectFilter)return false;return [c.token,c.fullName,c.position,c.subject,c.curriculum,c.email].some(x=>String(x||"").toLowerCase().includes(term))&&(tab==="Queue"?isQueue(c):tab==="Rejected"?c.status==="rejected":tab==="Present"?c.attendance==="present":true)}).sort((a,b)=>a.token.localeCompare(b.token)),[records,query,tab,role,subjectFilter]);
+ if(tab==="Walk-in"&&c.registrationType!=="walkin")return false;if(role==="screening"&&subjectFilter&&String(c.subject||"").trim()!==subjectFilter)return false;return [c.token,c.fullName,c.position,c.subject,c.curriculum,c.email].some(x=>String(x||"").toLowerCase().includes(term))&&(tab==="Queue"?isQueue(c):tab==="Selected"?(c.roundDecision==="advance"||(role==="screening"&&c.screeningDecision==="advance")):tab==="Rejected"?c.status==="rejected":tab==="Present"?c.attendance==="present":true)}).sort((a,b)=>a.token.localeCompare(b.token)),[records,query,tab,role,subjectFilter]);
  const selectedRecord=records.find(c=>c.id===selected);
 
  useEffect(()=>{
@@ -154,8 +423,8 @@ export default function Dashboard(){
     <option value="">All Subjects</option>
     {subjectOptions.map(s=><option key={s} value={s}>{s}</option>)}
    </select>
-  </div>}<nav className="flex overflow-auto border-b border-slate-200 gap-1 p-2">{["Queue","All Candidates","Present","Rejected",...(role==="frontdesk"?["Online","Walk-in"]:[]),...(role==="admin"?["Email"]:[])].map(t=><button key={t} onClick={()=>setTab(t)} className={"whitespace-nowrap rounded-lg px-4 py-2 text-sm font-semibold "+(tab===t?"bg-[#102B46] text-white":"text-slate-600 hover:bg-slate-100")}>{t}</button>)}</nav>
- {tab==="Email"?<div className="p-4"><div className="flex flex-wrap items-end justify-between gap-3 mb-4"><div><h3 className="font-semibold text-[#102B46]">Candidate emails</h3><p className="text-xs text-slate-500 mt-1">{visible.length} candidates · {mail?.configured?(mail.enabled?"Gmail API enabled ("+mail.mode+")":"Gmail configured; sending disabled"):"Gmail not configured; queued emails retained"}</p></div><div className="flex flex-wrap gap-2"><button className={btn} onClick={async()=>{try{await request("/api/walkin/mail/retry",{});toast.success("Queue processing requested");await refreshMail();}catch(e){toast.error(e.message)}}}>Process pending</button><button className="border rounded-lg px-3 py-2 text-sm" onClick={()=>{refresh(true);refreshMail()}}>Refresh</button><div className="relative"><Search className="absolute top-3 left-3 text-slate-400" size={17}/><input className={field+" pl-10"} placeholder="Search name, token or email" value={query} onChange={e=>setQuery(e.target.value)}/></div></div></div>{error&&<p className="bg-red-50 text-red-700 p-3 text-sm">{error}</p>}<div className="overflow-auto"><table className="w-full text-left text-sm"><thead className="bg-slate-50"><tr>{["Candidate / Token","Registered email","Position","Current stage","Status","Action"].map(t=><th className="p-3 whitespace-nowrap" key={t}>{t}</th>)}</tr></thead><tbody>{visible.map(c=><tr key={c.id} className="border-t border-slate-100 hover:bg-slate-50"><td className="p-3"><button className="text-left font-semibold text-[#102B46]" onClick={()=>setSelected(c.id)}>{c.fullName}<span className="block text-xs text-slate-500 mt-1">{c.token}</span></button></td><td className="p-3"><button className="text-[#214D78] text-left break-all hover:underline" onClick={()=>setSelected(c.id)}>{c.email||"—"}</button></td><td className="p-3">{c.position}{c.subject&&<p className="text-xs text-slate-500">{c.subject}</p>}</td><td className="p-3">{stages[c.stage]||c.stage}</td><td className="p-3">{status(c)}</td><td className="p-3"><button onClick={()=>setSelected(c.id)} className="text-[#214D78] font-semibold whitespace-nowrap flex items-center gap-1">Open history <ChevronRight size={16}/></button></td></tr>)}</tbody></table>{!visible.length&&<p className="p-10 text-center text-slate-500">{loaded?"No matching candidates.":"Loading candidates…"}</p>}</div></div>:<><div className="p-4 flex flex-wrap justify-between items-center gap-3"><div><h3 className="font-semibold text-[#102B46]">{tab==="Queue"?"Awaiting action":tab}</h3><p className="text-xs text-slate-500">{visible.length} candidates · optimized auto-refresh</p></div><div className="relative w-full sm:w-80"><Search className="absolute top-3 left-3 text-slate-400" size={17}/><input className={field+" pl-10"} placeholder="Search token, name, subject" value={query} onChange={e=>setQuery(e.target.value)}/></div></div>
+  </div>}<nav className="flex overflow-auto border-b border-slate-200 gap-1 p-2">{["Queue","All Candidates","Present",...(["screening","round1","round2","hr"].includes(role)?["Selected"]:[]),"Rejected",...(role==="frontdesk"?["Online","Walk-in"]:[]),...(role==="admin"?["Post-wise Candidates","Email"]:[])].map(t=><button key={t} onClick={()=>setTab(t)} className={"whitespace-nowrap rounded-lg px-4 py-2 text-sm font-semibold "+(tab===t?"bg-[#102B46] text-white":"text-slate-600 hover:bg-slate-100")}>{t}</button>)}</nav>
+ {tab==="Post-wise Candidates"&&role==="admin"?<PostWiseCandidates records={records} loaded={loaded}/>:tab==="Email"?<div className="p-4"><div className="flex flex-wrap items-end justify-between gap-3 mb-4"><div><h3 className="font-semibold text-[#102B46]">Candidate emails</h3><p className="text-xs text-slate-500 mt-1">{visible.length} candidates · {mail?.configured?(mail.enabled?"Gmail API enabled ("+mail.mode+")":"Gmail configured; sending disabled"):"Gmail not configured; queued emails retained"}</p></div><div className="flex flex-wrap gap-2"><button className={btn} onClick={async()=>{try{await request("/api/walkin/mail/retry",{});toast.success("Queue processing requested");await refreshMail();}catch(e){toast.error(e.message)}}}>Process pending</button><button className="border rounded-lg px-3 py-2 text-sm" onClick={()=>{refresh(true);refreshMail()}}>Refresh</button><div className="relative"><Search className="absolute top-3 left-3 text-slate-400" size={17}/><input className={field+" pl-10"} placeholder="Search name, token or email" value={query} onChange={e=>setQuery(e.target.value)}/></div></div></div>{error&&<p className="bg-red-50 text-red-700 p-3 text-sm">{error}</p>}<div className="overflow-auto"><table className="w-full text-left text-sm"><thead className="bg-slate-50"><tr>{["Candidate / Token","Registered email","Position","Current stage","Status","Action"].map(t=><th className="p-3 whitespace-nowrap" key={t}>{t}</th>)}</tr></thead><tbody>{visible.map(c=><tr key={c.id} className="border-t border-slate-100 hover:bg-slate-50"><td className="p-3"><button className="text-left font-semibold text-[#102B46]" onClick={()=>setSelected(c.id)}>{c.fullName}<span className="block text-xs text-slate-500 mt-1">{c.token}</span></button></td><td className="p-3"><button className="text-[#214D78] text-left break-all hover:underline" onClick={()=>setSelected(c.id)}>{c.email||"—"}</button></td><td className="p-3">{c.position}{c.subject&&<p className="text-xs text-slate-500">{c.subject}</p>}</td><td className="p-3">{stages[c.stage]||c.stage}</td><td className="p-3">{status(c)}</td><td className="p-3"><button onClick={()=>setSelected(c.id)} className="text-[#214D78] font-semibold whitespace-nowrap flex items-center gap-1">Open history <ChevronRight size={16}/></button></td></tr>)}</tbody></table>{!visible.length&&<p className="p-10 text-center text-slate-500">{loaded?"No matching candidates.":"Loading candidates…"}</p>}</div></div>:<><div className="p-4 flex flex-wrap justify-between items-center gap-3"><div><h3 className="font-semibold text-[#102B46]">{tab==="Queue"?"Awaiting action":tab}</h3><p className="text-xs text-slate-500">{visible.length} candidates · optimized auto-refresh</p></div><div className="relative w-full sm:w-80"><Search className="absolute top-3 left-3 text-slate-400" size={17}/><input className={field+" pl-10"} placeholder="Search token, name, subject" value={query} onChange={e=>setQuery(e.target.value)}/></div></div>
  {error&&<p className="bg-red-50 text-red-700 p-3 text-sm">{error}</p>}
  <div className="overflow-auto"><table className="w-full text-sm text-left whitespace-nowrap"><thead className="bg-slate-50 text-slate-600"><tr>{["Token / Candidate","Position & subject","Attendance","Status","Action"].map(x=><th key={x} className="p-4 font-semibold">{x}</th>)}</tr></thead><tbody>{visible.map(c=><tr key={c.id} className="border-t border-slate-100 hover:bg-slate-50"><td className="p-4"><p className="font-semibold text-[#102B46]">{c.token}</p><p>{c.fullName}</p>
  {role==="frontdesk"&&
@@ -175,5 +444,7 @@ export default function Dashboard(){
   </div>
  }{candidate&&<Profile candidate={candidate} role={role} busy={busy} close={()=>setSelected(null)} onExtracted={updated=>setDetail(updated)} onAction={body=>action(candidate,body)}/>}</div>;
 }
+
+
 
 
